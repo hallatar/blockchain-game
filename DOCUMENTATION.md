@@ -30,6 +30,7 @@ Primary entry point for the full experience: **`cursor.html`**.
 
 - **Base URL:** `https://mempool.space/api`
 - **Used for:** tip height, block-by-height lookup, full block JSON (transactions count, size, fees, pool, hash, timestamp, etc.).
+- **Local dev / CORS:** When you open the game via **`node server.js`** (e.g. `http://localhost:3001/cursor.html`), the page loads block data through the same-origin path **`/api/mempool/*`**, which the server forwards to `https://mempool.space/api/*`. Opening `cursor.html` as **`file://`** still talks to mempool.space directly (and may hit browser CORS limits for that origin).
 - **Limits:** Subject to mempool.space public rate limits; the client batches and lazy-loads to stay reasonable.
 
 ### 3.2 Waku — decentralized messaging (multiplayer)
@@ -144,9 +145,10 @@ The UI explains this and links to MetaMask’s download page; **guest mode** alw
 ## 8. How to run locally
 
 1. Clone or copy the project folder.
-2. **Do not rely on `file://` if you want a wallet** — use HTTP:
-   - Example: `npx --yes serve .` then open the printed **localhost** URL and navigate to **`cursor.html`**.
-3. Allow **network access** (mempool.space, unpkg/Waku, jsDelivr/ethers).
+2. **Do not rely on `file://` if you want a wallet** — use HTTP.
+3. **Fastify (included):** from the project folder run `npm install` then `npm start`. Open **http://localhost:3000/** (redirects to `cursor.html`) or **http://localhost:3000/cursor.html**. Set `PORT` / `HOST` env vars if needed.
+4. **Alternative:** `npx --yes serve .` then open **`cursor.html`** on the printed URL.
+5. Allow **network access** (mempool.space, unpkg/Waku, jsDelivr/ethers).
 
 ---
 

@@ -178,16 +178,43 @@ canvas.dragging { cursor: grabbing; }
 #wallet-hint { font-size: 10px; color: #223; line-height: 1.6; text-align: center; }
 
 /* ── INVENTORY BAR ── */
+#inv-wrap {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 20; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
+}
+#inv-hint {
+  font-size: 9px; color: #334; letter-spacing: 1px; pointer-events: none;
+}
 #inv-bar {
-  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 4px; z-index: 20; pointer-events: none;
+  display: flex; gap: 5px; pointer-events: auto;
+  padding: 8px 10px; border-radius: 12px;
+  background: rgba(4,4,12,0.75); border: 1px solid rgba(0,212,255,0.12);
+  box-shadow: 0 -4px 24px rgba(0,0,0,0.4);
+}
+#inv-toast {
+  min-height: 18px; font-size: 10px; color: #8ac; text-align: center; max-width: 420px;
+  pointer-events: none; line-height: 1.4;
 }
 .inv-slot {
-  width: 44px; height: 44px;
-  background: rgba(4,4,18,0.9);
-  border: 1px solid #1a2030; border-radius: 6px;
+  position: relative;
+  width: 48px; height: 48px;
+  background: rgba(4,4,18,0.95);
+  border: 1px solid #1a2030; border-radius: 8px;
   display: flex; align-items: center; justify-content: center;
-  font-size: 20px;
+  font-size: 20px; cursor: default;
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+.inv-slot.consumable { cursor: pointer; }
+.inv-slot.consumable:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 0 12px rgba(0,212,255,0.25);
+}
+.inv-count {
+  position: absolute; bottom: 2px; right: 3px;
+  font-size: 10px; font-weight: bold; color: #eee;
+  text-shadow: 0 0 4px #000, 0 0 6px #000;
+  line-height: 1;
 }
 .inv-slot.common    { border-color: #334; }
 .inv-slot.uncommon  { border-color: #0a8; box-shadow: 0 0 6px rgba(0,170,136,0.25); }
@@ -275,7 +302,8 @@ canvas.dragging { cursor: grabbing; }
   <div class="hud-stat">TXS <span id="s-txs">--</span></div>
   <div class="hud-stat" id="hud-player" style="display:none">ADDR <span id="s-addr">--</span></div>
   <div class="hud-stat" id="hud-sats"   style="display:none">⚡ <span id="s-sats">0</span> sats</div>
-  <div class="hud-stat" id="hud-items"  style="display:none">🎒 <span id="s-items">0</span></div>
+  <div class="hud-stat" id="hud-items"  style="display:none">🎒 <span id="s-items">0</span> kinds</div>
+  <div class="hud-stat" id="hud-mood"  style="display:none"><span id="s-mood"></span></div>
   <div class="hud-stat" id="hud-others" style="display:none">👥 <span id="s-others">0</span> online</div>
 </div>
 
@@ -309,7 +337,11 @@ canvas.dragging { cursor: grabbing; }
 </div>
 
 <!-- INVENTORY BAR -->
-<div id="inv-bar"></div>
+<div id="inv-wrap">
+  <div id="inv-hint">Click a stack to use consumables · Trophies are keepsakes</div>
+  <div id="inv-bar"></div>
+  <div id="inv-toast" aria-live="polite"></div>
+</div>
 
 <div id="controls-hint">
   DRAG · PAN (loads blocks)<br>
@@ -328,8 +360,14 @@ const TILE_H        = 40;
 const FLOOR_H       = 20;
 const MAX_FLOORS    = 14;
 const GRID_COLS     = 12;
-const API           = 'https://mempool.space/api';
-const MOVE_STEP_MS  = 300;
+const API =
+  location.protocol === 'file:'
+    ? 'https://mempool.space/api'
+    : `${location.origin}/api/mempool`;
+const MOVE_STEP_MS = 300;
+const SPRINT_STEP_MS  = 88;
+const RESONANCE_MS    = 52000;
+const INV_MAX_SLOTS   = 10;
 const FETCH_PARALLEL  = 4;
 const VIS_PAD         = 4;
 const MAX_FETCH_RANGE = 48;
@@ -372,10 +410,20 @@ let player = {
   moving:     false,
   path:       [],
   pathTimer:  0,
-  inventory:  [],
+  activeStepMs: 300,
+  stacks:     [],
   visitedSet: new Set(),
   totalSats:  0,
   lootPopups: [],
+  sprintSteps:     0,
+  resonanceStreak: 0,
+  lastVisitAt:     0,
+  shardBeaconT:    0,
+  beaconGx:        null,
+  beaconGy:        null,
+  auroraT:         0,
+  echoBonusVisits: 0,
+  echoBonusPct:    0,
 };
 let pathHighlight = [];
 let clickStart    = { x: 0, y: 0 };
@@ -387,7 +435,13 @@ let wakuEncoder      = null;
 let wakuReady        = false;
 let wakuHeartbeatId  = null;
 let wakuPruneId      = null;
-let walletUiBound    = false;
+let wakuPushOkLogged = 0;
+let walletUiBound     = false;
+let walletBusy        = false;
+let walletEthersProv  = null;
+let invToastTimer     = 0;
+let invFlashStackKey  = null;
+let invBarBound       = false;
 
 const canvas = document.getElementById('canvas');
 const ctx    = canvas.getContext('2d');
@@ -395,6 +449,13 @@ const ctx    = canvas.getContext('2d');
 // ═══════════════════════════════════════════════════════════════
 // HELPERS
 // ═══════════════════════════════════════════════════════════════
+async function httpFetch(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch (_) {}
+  return null;
+}
+
 function worldToScreen(wx, wy) {
   return {
     x: (wx - wy) * (TILE_W / 2) * camera.zoom + camera.x,
@@ -425,6 +486,29 @@ function isValidCell(gx, gy) {
   return h >= 0;
 }
 
+/** Random tile among the latest 20 blocks at the tip (deterministic from identity + tip). */
+function pickRandomStartCell() {
+  if (!tipHeight || tipHeight < 0) {
+    player.pgx = 0;
+    player.pgy = 0;
+    return;
+  }
+  const hi = Math.min(19, tipHeight);
+  const rng = seededRNG(`${player.address}|${tipHeight}|spawn`);
+  const chainP = Math.floor(rng() * (hi + 1));
+  player.pgx = chainP % GRID_COLS;
+  player.pgy = Math.floor(chainP / GRID_COLS);
+}
+
+function focusCameraOnPlayer() {
+  if (!tipHeight) return;
+  const p = worldToScreen(player.pgx, player.pgy);
+  const cx = canvas.width * 0.5;
+  const cy = canvas.height * 0.52;
+  camera.x += cx - p.x;
+  camera.y += cy - p.y;
+}
+
 async function fetchBlockByHeight(height) {
   if (height < 0 || !Number.isFinite(height)) return null;
   if (blockCache.has(height)) return blockCache.get(height);
@@ -433,29 +517,47 @@ async function fetchBlockByHeight(height) {
   const p = (async () => {
     try {
       let block = null;
-      const hr = await fetch(`${API}/block-height/${height}`);
-      if (hr.ok) {
-        let raw = (await hr.text()).trim();
+      const hr = await httpFetch(`${API}/block-height/${height}`);
+      if (hr && hr.ok) {
+        let raw = '';
+        try {
+          raw = (await hr.text()).trim();
+        } catch (_) {}
         let hash = raw;
         if (raw.startsWith('{')) {
-          const j = JSON.parse(raw);
-          hash = j.id || j.hash || '';
+          try {
+            const j = JSON.parse(raw);
+            hash = j.id || j.hash || '';
+          } catch (_) {
+            hash = '';
+          }
         } else {
           hash = raw.replace(/"/g, '');
         }
         if (hash && /^[0-9a-fA-F]{64}$/.test(hash)) {
-          const br = await fetch(`${API}/block/${hash}`);
-          if (br.ok) block = await br.json();
+          const br = await httpFetch(`${API}/block/${hash}`);
+          if (br && br.ok) {
+            try {
+              block = await br.json();
+            } catch (_) {}
+          }
         }
       }
       if (!block) {
-        const br2 = await fetch(`${API}/blocks`);
-        if (br2.ok) {
-          const arr = await br2.json();
+        const br2 = await httpFetch(`${API}/blocks`);
+        if (br2 && br2.ok) {
+          let arr = null;
+          try {
+            arr = await br2.json();
+          } catch (_) {}
           const found = Array.isArray(arr) ? arr.find(b => b.height === height) : null;
           if (found && found.id) {
-            const br3 = await fetch(`${API}/block/${found.id}`);
-            if (br3.ok) block = await br3.json();
+            const br3 = await httpFetch(`${API}/block/${found.id}`);
+            if (br3 && br3.ok) {
+              try {
+                block = await br3.json();
+              } catch (_) {}
+            }
           }
         }
       }
@@ -467,8 +569,7 @@ async function fetchBlockByHeight(height) {
       const el = document.getElementById('s-count');
       if (el) el.textContent = String(blockCache.size);
       return block;
-    } catch (e) {
-      console.warn('fetchBlockByHeight', height, e);
+    } catch (_) {
       return null;
     } finally {
       fetchInflight.delete(height);
@@ -603,10 +704,180 @@ function seededRNG(seed) {
   };
 }
 
+
+const RARITY_RANK = { legendary: 0, rare: 1, uncommon: 2, common: 3 };
+
+function stackKeyForItem(it) {
+  if (!it || !it.type) return 'unknown';
+  switch (it.type) {
+    case 'fee_crystal':
+      return `crystal:${it.rarity || 'common'}`;
+    case 'block_seal':
+      return `seal:${it.blockHeight}`;
+    case 'pool_badge': {
+      const name = (it.label || '').replace(/\s+badge$/i, '');
+      return `pool:${name || 'unknown'}`;
+    }
+    case 'halving_relic':
+      return `halving:${it.blockHeight}`;
+    case 'epoch_shard':
+      return `epoch_shard:${it.value ?? Math.floor((it.blockHeight || 0) / 2016)}`;
+    case 'hash_rune': {
+      const m = (it.label || '').match(/"([^"]+)"/);
+      const ch = m ? m[1] : '·';
+      return `rune:${ch}`;
+    }
+    default:
+      return `${it.type}:${it.blockHeight}:${it.value}`;
+  }
+}
+
+function mergeItemIntoStacks(stacks, item) {
+  const key = item.stackKey || stackKeyForItem(item);
+  const idx = stacks.findIndex(x => x.stackKey === key);
+  const template = { ...item, stackKey: key };
+  if (idx >= 0) {
+    stacks[idx].count += 1;
+    Object.assign(stacks[idx].item, template);
+  } else {
+    stacks.push({ stackKey: key, count: 1, item: template });
+  }
+}
+
+function sortStacks(stacks) {
+  stacks.sort((a, b) => {
+    const ra = RARITY_RANK[a.item.rarity] ?? 9;
+    const rb = RARITY_RANK[b.item.rarity] ?? 9;
+    if (ra !== rb) return ra - rb;
+    if (!!a.item.consumable !== !!b.item.consumable) return a.item.consumable ? -1 : 1;
+    return (b.count - a.count) || a.stackKey.localeCompare(b.stackKey);
+  });
+}
+
+function capStacks(stacks, max) {
+  while (stacks.length > max) stacks.pop();
+}
+
+function normalizeSavedStacks(saved) {
+  if (!saved) return [];
+  if (Array.isArray(saved.stacks) && saved.stacks.length) {
+    return saved.stacks.map(x => ({
+      stackKey: x.stackKey || stackKeyForItem(x.item),
+      count: Math.max(1, x.count | 0),
+      item: { ...x.item, stackKey: x.stackKey || stackKeyForItem(x.item) },
+    }));
+  }
+  if (Array.isArray(saved.inventory)) {
+    const stacks = [];
+    for (const raw of saved.inventory) {
+      if (!raw || raw.type === 'sats') continue;
+      const item = {
+        type: raw.type,
+        icon: raw.icon,
+        rarity: raw.rarity || 'common',
+        label: raw.label,
+        desc: raw.desc || '',
+        value: raw.value,
+        blockHeight: raw.blockHeight,
+        sourceHash: raw.sourceHash,
+        consumable: !!raw.consumable,
+        effect: raw.effect,
+        effectSteps: raw.effectSteps,
+        echoVisits: raw.echoVisits,
+        echoPct: raw.echoPct,
+        stackKey: raw.stackKey || stackKeyForItem(raw),
+      };
+      if (item.type === 'epoch_shard' && !item.effect) {
+        item.consumable = true;
+        item.effect = 'beacon';
+      }
+      if (item.type === 'hash_rune' && !item.effect) {
+        item.consumable = true;
+        item.effect = 'echo';
+        item.echoVisits = item.echoVisits || 3;
+        item.echoPct = item.echoPct ?? 0.13;
+      }
+      if (item.type === 'fee_crystal' && !item.effect) {
+        item.consumable = true;
+        item.effect = 'sprint';
+        item.effectSteps = item.effectSteps || (item.rarity === 'legendary' ? 12 : item.rarity === 'rare' ? 9 : 6);
+      }
+      mergeItemIntoStacks(stacks, item);
+    }
+    sortStacks(stacks);
+    return stacks;
+  }
+  return [];
+}
+
+function showInvToast(text) {
+  const el = document.getElementById('inv-toast');
+  if (!el) return;
+  el.textContent = text;
+  clearTimeout(invToastTimer);
+  invToastTimer = setTimeout(() => { el.textContent = ''; }, 5200);
+}
+
+function updateMoodLine() {
+  const el = document.getElementById('s-mood');
+  const hud = document.getElementById('hud-mood');
+  if (!el || !hud || !player.address) return;
+  const parts = [];
+  if (player.resonanceStreak >= 2)
+    parts.push(`resonance ×${player.resonanceStreak}`);
+  if (player.sprintSteps > 0)
+    parts.push(`sprint ${player.sprintSteps}`);
+  if (player.echoBonusVisits > 0)
+    parts.push(`echo ${player.echoBonusVisits} finds`);
+  if (player.shardBeaconT > Date.now())
+    parts.push('shard beacon');
+  if (player.auroraT > Date.now())
+    parts.push('halving aurora');
+  el.textContent = parts.join(' · ');
+  hud.style.display = parts.length ? '' : 'none';
+}
+
+function getMoveStepMs() {
+  return player.sprintSteps > 0 ? SPRINT_STEP_MS : MOVE_STEP_MS;
+}
+
+function useInventorySlot(i) {
+  sortStacks(player.stacks);
+  const slot = player.stacks[i];
+  if (!slot) return;
+  if (!slot.item.consumable) {
+    showInvToast(`${slot.item.icon} ${slot.item.label} — a keepsake from the chain.`);
+    return;
+  }
+  const it = slot.item;
+  if (it.effect === 'sprint') {
+    const n = it.effectSteps || 6;
+    player.sprintSteps += n;
+    showInvToast(`Sprint +${n} — you blur along the grid for a moment.`);
+  } else if (it.effect === 'echo') {
+    const v = it.echoVisits || 3;
+    const p = it.echoPct ?? 0.12;
+    player.echoBonusVisits += v;
+    player.echoBonusPct = Math.max(player.echoBonusPct, p);
+    showInvToast(`Echo attuned — next ${v} discoveries carry +${Math.round(p * 100)}% sats.`);
+  } else if (it.effect === 'beacon') {
+    player.shardBeaconT = Date.now() + 16000;
+    player.beaconGx = player.pgx;
+    player.beaconGy = player.pgy;
+    showInvToast('Epoch shard hums — a beacon marks this tile on your map.');
+  }
+  slot.count -= 1;
+  if (slot.count <= 0) player.stacks.splice(i, 1);
+  sortStacks(player.stacks);
+  renderInventoryBar();
+  saveState();
+  updateMoodLine();
+}
+
 // ═══════════════════════════════════════════════════════════════
 // LOOT GENERATION  (deterministic: same block+address = same loot)
 // ═══════════════════════════════════════════════════════════════
-function generateLoot(block, address) {
+function generateLoot(block, address, ctx = {}) {
   const rng  = seededRNG(block.id + address);
   const items = [];
   const ext  = block.extras || {};
@@ -617,73 +888,108 @@ function generateLoot(block, address) {
   const h    = block.height   || 0;
   const hash = block.id       || 'a'.repeat(64);
 
-  // ⚡ Sats — always drops
+  const resMul = ctx.resonanceMul ?? 1;
+  const echoAdd = ctx.echoBonusPct ?? 0;
+  let baseSats = Math.max(1, Math.floor(fees / Math.max(1, txs)));
+  baseSats = Math.min(baseSats, 22000);
+  const satsVal = Math.max(1, Math.floor(baseSats * resMul * (1 + echoAdd)));
+
   items.push({
-    type: 'sats', icon: '⚡', rarity: 'common',
-    label: 'Satoshis',
-    value: Math.max(1, Math.floor(fees / txs)),
+    type: 'sats', icon: '\u26A1', rarity: 'common',
+    label: 'Ledger dust',
+    desc: `Average fee slice from this block (base ${baseSats.toLocaleString()}, scaled by rhythm).`,
+    value: satsVal,
     blockHeight: h, sourceHash: hash.slice(0, 8),
+    consumable: false,
   });
 
-  // 💎 Fee Crystal — conditional on medianFee
   if (fee >= 20) {
-    let rarity, threshold;
-    if      (fee < 50)  { rarity = 'common';    threshold = 0.80; }
-    else if (fee < 100) { rarity = 'uncommon';  threshold = 0.85; }
-    else if (fee < 200) { rarity = 'rare';      threshold = 0.70; }
-    else                { rarity = 'legendary'; threshold = 0.50; }
+    let rarity, threshold, steps;
+    if      (fee < 50)  { rarity = 'common';    threshold = 0.80; steps = 5; }
+    else if (fee < 100) { rarity = 'uncommon';  threshold = 0.85; steps = 8; }
+    else if (fee < 200) { rarity = 'rare';      threshold = 0.70; steps = 11; }
+    else                { rarity = 'legendary'; threshold = 0.50; steps = 15; }
     if (rng() < threshold) items.push({
-      type: 'fee_crystal', icon: '💎', rarity,
-      label: `Fee Crystal (${fee.toFixed(1)} sat/vB)`, value: fee,
+      type: 'fee_crystal', icon: '\uD83D\uDC8E', rarity,
+      label: `Fee crystal (${fee.toFixed(1)} sat/vB)`,
+      desc: 'Compressed congestion. Use to sprint along the grid without tiring.',
+      value: fee,
       blockHeight: h, sourceHash: hash.slice(0, 8),
+      stackKey: `crystal:${rarity}`,
+      consumable: true,
+      effect: 'sprint',
+      effectSteps: steps,
     });
-  } else rng(); // keep RNG sequence consistent
+  } else rng();
 
-  // 🏛 Block Seal — always, unique per height
   items.push({
-    type: 'block_seal', icon: '🏛', rarity: 'uncommon',
-    label: `Block Seal #${h.toLocaleString()}`, value: h,
+    type: 'block_seal', icon: '\uD83C\uDFDB', rarity: 'uncommon',
+    label: `Seal #${h.toLocaleString()}`,
+    desc: 'A ceramic proof you stood on this exact height.',
+    value: h,
     blockHeight: h, sourceHash: hash.slice(0, 8),
+    stackKey: `seal:${h}`,
+    consumable: false,
   });
 
-  // ⛏ Pool Badge — from known pools only
   if (pool && KNOWN_POOLS.has(pool) && rng() < 0.55) {
     items.push({
-      type: 'pool_badge', icon: '⛏', rarity: 'uncommon',
-      label: `${pool} Badge`, value: 0,
+      type: 'pool_badge', icon: '\u26CF\uFE0F', rarity: 'uncommon',
+      label: `${pool} badge`,
+      desc: `Minted when ${pool} found this block.`,
+      value: 0,
       blockHeight: h, sourceHash: hash.slice(0, 8),
+      stackKey: `pool:${pool}`,
+      consumable: false,
     });
   } else if (!pool || !KNOWN_POOLS.has(pool)) rng();
 
-  // 🌟 Halving Relic — LEGENDARY, only at halving blocks
   if (HALVING_HEIGHTS.has(h)) {
     const era = [210000,420000,630000,840000].indexOf(h) + 1;
     items.push({
-      type: 'halving_relic', icon: '🌟', rarity: 'legendary',
-      label: `Halving Relic (Era ${era})`, value: h,
+      type: 'halving_relic', icon: '\uD83C\uDF1F', rarity: 'legendary',
+      label: `Halving relic (era ${era})`,
+      desc: 'Issued only at a true subsidy halving — a quiet milestone on the chain.',
+      value: h,
       blockHeight: h, sourceHash: hash.slice(0, 8),
+      stackKey: `halving:${h}`,
+      consumable: false,
     });
   }
 
-  // 🔮 Epoch Shard — difficulty adjustment blocks only
-  if (h > 0 && h % 2016 === 0) items.push({
-    type: 'epoch_shard', icon: '🔮', rarity: 'rare',
-    label: `Epoch Shard (Epoch ${Math.floor(h/2016)})`, value: Math.floor(h/2016),
-    blockHeight: h, sourceHash: hash.slice(0, 8),
-  });
+  if (h > 0 && h % 2016 === 0) {
+    const ep = Math.floor(h / 2016);
+    items.push({
+      type: 'epoch_shard', icon: '\uD83D\uDD2E', rarity: 'rare',
+      label: `Epoch shard ${ep}`,
+      desc: 'Torn from a difficulty-adjustment boundary. Use to ping a beacon here.',
+      value: ep,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+      stackKey: `epoch_shard:${ep}`,
+      consumable: true,
+      effect: 'beacon',
+    });
+  }
 
-  // 🔤 Hash Rune — 1 character from block hash
   const ri = Math.floor(rng() * hash.length);
+  const ch = hash[ri];
   items.push({
-    type: 'hash_rune', icon: '🔤', rarity: 'common',
-    label: `Hash Rune "${hash[ri]}" (pos ${ri})`, value: ri,
+    type: 'hash_rune', icon: '\uD83D\uDD24', rarity: 'common',
+    label: `Rune "${ch}"`,
+    desc: 'One glyph from the block hash. Use to attune echo — richer dust on upcoming finds.',
+    value: ri,
     blockHeight: h, sourceHash: hash.slice(0, 8),
+    stackKey: `rune:${ch}`,
+    consumable: true,
+    effect: 'echo',
+    echoVisits: 3,
+    echoPct: 0.13,
   });
 
   return items;
 }
 
-// ═══════════════════════════════════════════════════════════════
+
 // PLAYER IDENTITY + PERSISTENCE
 // ═══════════════════════════════════════════════════════════════
 function addressToColor(addr) {
@@ -699,7 +1005,7 @@ function saveState() {
     address:    player.address,
     totalSats:  player.totalSats,
     visitedSet: [...player.visitedSet],
-    inventory:  player.inventory,
+    stacks:     player.stacks,
     pgx:        player.pgx,
     pgy:        player.pgy,
     savedAt:    Date.now(),
@@ -717,9 +1023,10 @@ function loadState(address) {
 function updateHUDStats() {
   document.getElementById('s-addr').textContent  = player.address.slice(0, 12) + '…';
   document.getElementById('s-sats').textContent  = player.totalSats.toLocaleString();
-  document.getElementById('s-items').textContent = player.inventory.length;
+  document.getElementById('s-items').textContent = player.stacks.length;
   const el = document.getElementById('s-others');
   if (el) el.textContent = String(remotePlayers.length);
+  updateMoodLine();
 }
 
 function spawnPlayer() {
@@ -739,7 +1046,11 @@ function initPlayer(address) {
   if (saved) {
     player.totalSats  = saved.totalSats  || 0;
     player.visitedSet = new Set(saved.visitedSet || []);
-    player.inventory  = saved.inventory  || [];
+    player.stacks     = normalizeSavedStacks(saved);
+    player.sprintSteps     = 0;
+    player.echoBonusVisits = 0;
+    player.echoBonusPct    = 0;
+    player.resonanceStreak = 0;
     if (saved.pgx != null && saved.pgy != null) {
       player.pgx = saved.pgx | 0;
       player.pgy = saved.pgy | 0;
@@ -747,21 +1058,23 @@ function initPlayer(address) {
       player.pgx = saved.blockIndex % GRID_COLS;
       player.pgy = Math.floor(saved.blockIndex / GRID_COLS);
     } else {
-      player.pgx = 0;
-      player.pgy = 0;
+      pickRandomStartCell();
     }
   } else {
     player.totalSats  = 0;
     player.visitedSet = new Set();
-    player.inventory  = [];
-    player.pgx        = 0;
-    player.pgy        = 0;
+    player.stacks     = [];
+    player.sprintSteps     = 0;
+    player.echoBonusVisits = 0;
+    player.echoBonusPct    = 0;
+    player.resonanceStreak = 0;
+    pickRandomStartCell();
   }
-  if (!isValidCell(player.pgx, player.pgy)) {
-    player.pgx = 0;
-    player.pgy = 0;
-  }
+  if (!isValidCell(player.pgx, player.pgy))
+    pickRandomStartCell();
   spawnPlayer();
+  focusCameraOnPlayer();
+  void fetchBlockByHeight(heightForCell(player.pgx, player.pgy));
 }
 
 function showTourModal() {
@@ -825,6 +1138,7 @@ function showWalletModal() {
   btnConn.addEventListener('click', async () => {
     err.classList.remove('ok');
     err.innerHTML = '';
+    if (walletBusy) return;
     if (typeof ethers === 'undefined') {
       err.textContent = 'ethers.js failed to load. Check your network.';
       return;
@@ -834,33 +1148,40 @@ function showWalletModal() {
       err.innerHTML = noWalletHtml;
       return;
     }
+    walletBusy = true;
     try {
-      const provider = new ethers.BrowserProvider(ethereum);
-      await provider.send('eth_requestAccounts', []);
-      const signer = await provider.getSigner();
+      walletEthersProv = new ethers.BrowserProvider(ethereum, 'any');
+      await walletEthersProv.send('eth_requestAccounts', []);
+      const signer = await walletEthersProv.getSigner();
       const addr   = await signer.getAddress();
       addrEl.textContent = addr;
       wrap.style.display = 'flex';
       err.innerHTML = '';
     } catch (x) {
+      walletEthersProv = null;
       err.textContent = x.shortMessage || x.message || String(x);
+    } finally {
+      walletBusy = false;
     }
   });
 
   btnSign.addEventListener('click', async () => {
     err.classList.remove('ok');
     err.innerHTML = '';
+    if (walletBusy) return;
     if (typeof ethers === 'undefined') return;
     const ethereum = getInjectedProvider();
     if (!ethereum) {
       err.innerHTML = noWalletHtml;
       return;
     }
+    walletBusy = true;
     try {
-      const provider = new ethers.BrowserProvider(ethereum);
-      const signer = await provider.getSigner();
+      if (!walletEthersProv)
+        walletEthersProv = new ethers.BrowserProvider(ethereum, 'any');
+      const signer = await walletEthersProv.getSigner();
       const addr   = (await signer.getAddress()).toLowerCase();
-      const net    = await provider.getNetwork();
+      const net    = await walletEthersProv.getNetwork();
       const msg =
         'Chain Walker\nSign to authorize play session\n' +
         `chainId:${net.chainId}\n` +
@@ -871,6 +1192,8 @@ function showWalletModal() {
       void initWakuPresence();
     } catch (x) {
       err.textContent = x.shortMessage || x.message || String(x);
+    } finally {
+      walletBusy = false;
     }
   });
 
@@ -916,13 +1239,21 @@ async function broadcastPresenceWaku() {
       })
     );
     await wakuNode.lightPush.send(wakuEncoder, { payload });
-  } catch (_) {}
+    wakuPushOkLogged++;
+    if (wakuPushOkLogged <= 2 || wakuPushOkLogged % 20 === 0)
+      console.log('[ChainWalker/Waku] lightPush ok', { gx: player.pgx, gy: player.pgy, n: wakuPushOkLogged });
+  } catch (e) {
+    console.log('[ChainWalker/Waku] lightPush failed', e);
+  }
 }
 
 async function initWakuPresence() {
   if (!player.address) return;
+  console.log('[ChainWalker/Waku] init presence', { topic: WAKU_CONTENT_TOPIC });
   try {
+    console.log('[ChainWalker/Waku] loading SDK', WAKU_SDK_URL);
     const { createLightNode, createEncoder, createDecoder, Protocols } = await import(WAKU_SDK_URL);
+    console.log('[ChainWalker/Waku] SDK loaded');
     const node = await createLightNode({
       defaultBootstrap: true,
       networkConfig: {
@@ -930,8 +1261,11 @@ async function initWakuPresence() {
         contentTopics: [WAKU_CONTENT_TOPIC],
       },
     });
+    console.log('[ChainWalker/Waku] starting light node…');
     await node.start();
+    console.log('[ChainWalker/Waku] waiting for LightPush + Filter peers…');
     await node.waitForPeers([Protocols.LightPush, Protocols.Filter]);
+    console.log('[ChainWalker/Waku] peer capability ready');
 
     const encoder = createEncoder({
       contentTopic: WAKU_CONTENT_TOPIC,
@@ -944,6 +1278,7 @@ async function initWakuPresence() {
       contentTopics: [WAKU_CONTENT_TOPIC],
     });
     if (error) throw new Error(String(error));
+    console.log('[ChainWalker/Waku] filter subscription created');
 
     await subscription.subscribe([decoder], wakuMsg => {
       try {
@@ -953,9 +1288,13 @@ async function initWakuPresence() {
         const al = j.a.toLowerCase();
         if (player.address && al === player.address.toLowerCase()) return;
         remotePeerMap.set(al, { gx: j.gx | 0, gy: j.gy | 0, ts: Date.now() });
+        console.log('[ChainWalker/Waku] rx presence', al.slice(0, 10) + '…', j.gx, j.gy);
         refreshRemotePlayersList();
-      } catch (_) {}
+      } catch (e) {
+        console.log('[ChainWalker/Waku] rx decode skip', e);
+      }
     });
+    console.log('[ChainWalker/Waku] filter subscribed');
 
     wakuNode = node;
     wakuEncoder = encoder;
@@ -966,9 +1305,10 @@ async function initWakuPresence() {
     if (wakuPruneId) clearInterval(wakuPruneId);
     wakuPruneId = setInterval(pruneRemotePeers, 3000);
 
+    console.log('[ChainWalker/Waku] presence relay active (heartbeat every', WAKU_HEARTBEAT_MS, 'ms)');
     setTimeout(broadcastPresenceWaku, 800);
   } catch (e) {
-    console.warn('Waku P2P unavailable (solo mode):', e);
+    console.log('[ChainWalker/Waku] init failed — solo mode', e);
     wakuReady = false;
   }
 }
@@ -1010,17 +1350,23 @@ async function planPath(tgx, tgy) {
   await ensureHeightsForCells(path);
   player.path = path;
   player.moving = player.path.length > 0;
-  player.pathTimer = MOVE_STEP_MS;
+  player.activeStepMs = getMoveStepMs();
+  player.pathTimer = player.activeStepMs;
   pathHighlight = [{ gx: tgx, gy: tgy }, ...player.path];
 }
 
 function addItemsToInventory(items) {
-  items.forEach(item => {
-    if (item.type === 'sats') player.totalSats += item.value;
-  });
-  player.inventory.push(...items);
-  if (player.inventory.length > 32)
-    player.inventory.splice(0, player.inventory.length - 32);
+  for (const item of items) {
+    if (item.type === 'sats') {
+      player.totalSats += item.value;
+      continue;
+    }
+    const key = item.stackKey || stackKeyForItem(item);
+    invFlashStackKey = key;
+    mergeItemIntoStacks(player.stacks, { ...item, stackKey: key });
+  }
+  sortStacks(player.stacks);
+  capStacks(player.stacks, INV_MAX_SLOTS);
 }
 
 function onArriveAtBlock(gx, gy) {
@@ -1030,12 +1376,34 @@ function onArriveAtBlock(gx, gy) {
   const block = blockCache.get(h);
   if (!block) return;
   if (!player.visitedSet.has(block.height)) {
-    const items = generateLoot(block, player.address);
+    const now = Date.now();
+    if (now - player.lastVisitAt < RESONANCE_MS)
+      player.resonanceStreak = Math.min(14, player.resonanceStreak + 1);
+    else
+      player.resonanceStreak = 1;
+    player.lastVisitAt = now;
+
+    let echoPct = 0;
+    if (player.echoBonusVisits > 0) {
+      echoPct = player.echoBonusPct;
+      player.echoBonusVisits--;
+    }
+    const resonanceMul = 1 + Math.min(0.38, player.resonanceStreak * 0.026);
+
+    const items = generateLoot(block, player.address, {
+      resonanceMul,
+      echoBonusPct: echoPct,
+    });
+
+    if (HALVING_HEIGHTS.has(block.height))
+      player.auroraT = now + 7000;
+
     addItemsToInventory(items);
     player.visitedSet.add(block.height);
     player.lootPopups.push({ gx, gy, items, age: 0, maxAge: 2.5 });
     renderInventoryBar();
     saveState();
+    updateMoodLine();
   }
 }
 
@@ -1045,8 +1413,10 @@ function updatePlayer(dt) {
   if (player.pathTimer <= 0) {
     if (player.path.length > 0) {
       const next = player.path.shift();
+      if (player.sprintSteps > 0) player.sprintSteps--;
       onArriveAtBlock(next.gx, next.gy);
-      player.pathTimer = MOVE_STEP_MS;
+      player.activeStepMs = getMoveStepMs();
+      player.pathTimer = player.activeStepMs;
     }
     if (player.path.length === 0) {
       player.moving = false;
@@ -1233,6 +1603,27 @@ function getBlockTopCenter(block, gx, gy) {
   return { x: p.x, y: p.y + th / 2 - totalH };
 }
 
+function drawShardBeacon() {
+  if (!player.address || player.shardBeaconT <= Date.now()) return;
+  if (player.beaconGx == null) return;
+  const gx = player.beaconGx, gy = player.beaconGy;
+  if (!isValidCell(gx, gy)) return;
+  const h = heightForCell(gx, gy);
+  const block = blockCache.get(h);
+  if (!block) return;
+  const pos = getBlockTopCenter(block, gx, gy);
+  const pulse = 0.5 + 0.5 * Math.sin(Date.now() / 220);
+  ctx.save();
+  ctx.globalAlpha = 0.28 + pulse * 0.22;
+  ctx.strokeStyle = '#ffcc88';
+  ctx.lineWidth = 2 * camera.zoom;
+  const r = (26 + pulse * 14) * camera.zoom;
+  ctx.beginPath();
+  ctx.arc(pos.x, pos.y - 6 * camera.zoom, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawPathHighlight() {
   if (pathHighlight.length === 0 || !player.address) return;
   ctx.save();
@@ -1268,20 +1659,49 @@ function drawVisitedOverlay(block, gx, gy, animFactor) {
   const th = TILE_H * camera.zoom * fp;
   const fh = FLOOR_H * camera.zoom;
   const totalH = getFloors(block.tx_count) * fh * animFactor;
+  const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.0022);
+  const roofCx = p.x;
+  const roofCy = p.y + th / 2 - totalH;
+
   ctx.save();
-  // Dim top face
   ctx.beginPath();
-  ctx.moveTo(p.x, p.y-totalH); ctx.lineTo(p.x+tw/2, p.y+th/2-totalH);
-  ctx.lineTo(p.x, p.y+th-totalH); ctx.lineTo(p.x-tw/2, p.y+th/2-totalH);
+  ctx.moveTo(p.x, p.y - totalH); ctx.lineTo(p.x + tw / 2, p.y + th / 2 - totalH);
+  ctx.lineTo(p.x, p.y + th - totalH); ctx.lineTo(p.x - tw / 2, p.y + th / 2 - totalH);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
-  // ✓ stamp
-  if (camera.zoom > 0.55) {
-    ctx.fillStyle    = `rgba(0,212,255,${0.3 + camera.zoom * 0.2})`;
-    ctx.font         = `bold ${Math.round(10*camera.zoom)}px monospace`;
-    ctx.textAlign    = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('✓', p.x, p.y+th/2-totalH);
+  const veil = ctx.createLinearGradient(roofCx, p.y - totalH, roofCx, p.y + th - totalH);
+  veil.addColorStop(0, `rgba(120, 240, 255, ${0.1 + 0.06 * pulse})`);
+  veil.addColorStop(0.5, 'rgba(40, 80, 120, 0.14)');
+  veil.addColorStop(1, `rgba(180, 120, 255, ${0.08 + 0.05 * pulse})`);
+  ctx.fillStyle = veil;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + tw / 2, p.y + th / 2);
+  ctx.lineTo(p.x, p.y + th); ctx.lineTo(p.x - tw / 2, p.y + th / 2);
+  ctx.closePath();
+  ctx.strokeStyle = `rgba(0, 220, 255, ${0.28 + 0.2 * pulse})`;
+  ctx.lineWidth = Math.max(1, 1.25 * camera.zoom);
+  ctx.setLineDash([5 * camera.zoom, 7 * camera.zoom]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (camera.zoom > 0.45) {
+    const t = Date.now() * 0.0012;
+    const rr = (9 + pulse * 4) * camera.zoom;
+    for (let i = 0; i < 4; i++) {
+      const ang = t * (0.9 + i * 0.17) + i * 1.57;
+      const a = 0.35 + 0.35 * Math.sin(t * 3 + i);
+      ctx.fillStyle = `rgba(200, 255, 255, ${a})`;
+      ctx.beginPath();
+      ctx.arc(
+        roofCx + Math.cos(ang) * rr,
+        roofCy + Math.sin(ang) * rr * 0.45,
+        (1.1 + 0.4 * pulse) * camera.zoom,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -1328,7 +1748,8 @@ function drawPlayer() {
 
   let pos;
   if (player.moving && player.path.length > 0 && player.pathTimer > 0) {
-    const progress = 1 - player.pathTimer / MOVE_STEP_MS;
+    const stepTot = player.activeStepMs || MOVE_STEP_MS;
+    const progress = 1 - player.pathTimer / stepTot;
     const n = player.path[0];
     const hn = heightForCell(n.gx, n.gy);
     const nb = blockCache.get(hn);
@@ -1403,19 +1824,36 @@ function drawLootPopups() {
 function renderInventoryBar() {
   const bar = document.getElementById('inv-bar');
   if (!bar) return;
-  const slots  = 8;
-  const recent = player.inventory.slice(-slots);
+  sortStacks(player.stacks);
+  const slots = INV_MAX_SLOTS;
+  const top = player.stacks.slice(0, slots);
   let html = '';
   for (let i = 0; i < slots; i++) {
-    const item  = recent[i];
-    const isNew = (i === recent.length - 1);
-    if (item) {
-      html += `<div class="inv-slot ${item.rarity}${isNew ? ' inv-slot-new' : ''}" title="${item.label}">${item.icon}</div>`;
+    const stack = top[i];
+    if (stack) {
+      const it = stack.item;
+      const flash = stack.stackKey === invFlashStackKey ? ' inv-slot-new' : '';
+      const con = it.consumable ? ' consumable' : '';
+      const tip = `${it.label} \u00d7${stack.count}${it.desc ? ' \u2014 ' + it.desc : ''}${it.consumable ? ' \u00b7 click to use' : ''}`
+        .replace(/"/g, '&quot;');
+      html += `<div class="inv-slot ${it.rarity}${con}${flash}" data-slot="${i}" title="${tip}">${it.icon}<span class="inv-count">${stack.count}</span></div>`;
     } else {
-      html += `<div class="inv-slot inv-slot-empty"></div>`;
+      html += `<div class="inv-slot inv-slot-empty" data-slot="-1"></div>`;
     }
   }
   bar.innerHTML = html;
+  invFlashStackKey = null;
+
+  if (!invBarBound) {
+    invBarBound = true;
+    bar.addEventListener('click', ev => {
+      const el = ev.target.closest('.inv-slot[data-slot]');
+      if (!el) return;
+      const si = parseInt(el.getAttribute('data-slot'), 10);
+      if (si < 0) return;
+      useInventorySlot(si);
+    });
+  }
 }
 
 function drawLoadingTile(gx, gy) {
@@ -1470,6 +1908,7 @@ function render() {
     }
   }
 
+  drawShardBeacon();
   drawRemotePlayers();
   drawPlayer();
   drawLootPopups();
@@ -1488,6 +1927,7 @@ function loop(ts) {
 
   updatePlayer(dt);
   updateLootPopups(dt);
+  if (player.address) updateMoodLine();
   spawnParticles();
   updateParticles(dt);
   render();
@@ -1655,9 +2095,13 @@ async function loadData() {
   try {
     sub.textContent = 'FETCHING CHAIN TIP...';
     bar.style.width = '10%';
-    const tr = await fetch(`${API}/blocks/tip/height`);
-    if (!tr.ok) throw new Error('Could not read tip height');
-    tipHeight = Number((await tr.text()).trim());
+    const tr = await httpFetch(`${API}/blocks/tip/height`);
+    if (!tr || !tr.ok) throw new Error('Could not read tip height');
+    let tipRaw = '';
+    try {
+      tipRaw = (await tr.text()).trim();
+    } catch (_) {}
+    tipHeight = Number(tipRaw);
     if (!Number.isFinite(tipHeight) || tipHeight < 1) throw new Error('Invalid tip');
 
     document.getElementById('s-height').textContent = '#' + tipHeight.toLocaleString();
@@ -1695,7 +2139,6 @@ async function loadData() {
     }, 750);
   } catch (err) {
     document.getElementById('loading-sub').textContent = '✗ ERROR: ' + err.message;
-    console.error(err);
   }
 }
 
