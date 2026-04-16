@@ -1,0 +1,1710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⛓ Chain Walker</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #050510;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  color: #00d4ff;
+  user-select: none;
+}
+
+canvas { display: block; cursor: grab; }
+canvas.dragging { cursor: grabbing; }
+
+/* ── LOADING SCREEN ── */
+#loading {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: #050510; z-index: 200; gap: 18px;
+}
+#loading-title {
+  font-size: 28px; font-weight: bold;
+  letter-spacing: 8px; color: #00d4ff;
+  text-shadow: 0 0 40px #00d4ff88;
+}
+#loading-chain { display: flex; align-items: center; gap: 4px; }
+.chain-block {
+  width: 22px; height: 22px;
+  border: 1px solid #00d4ff44;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 7px; color: #00d4ff33; transition: all 0.3s;
+}
+.chain-block.lit {
+  border-color: #00d4ff; background: #00d4ff11;
+  color: #00d4ff; box-shadow: 0 0 12px #00d4ff44;
+}
+#loading-bar-wrap { width: 320px; height: 3px; background: #111; border-radius: 2px; overflow: hidden; }
+#loading-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #0044ff, #00d4ff, #00ffaa);
+  border-radius: 2px; transition: width 0.4s ease;
+}
+#loading-sub { font-size: 11px; color: #445; letter-spacing: 3px; height: 16px; }
+
+/* ── HUD ── */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0;
+  padding: 14px 24px;
+  background: linear-gradient(180deg, rgba(5,5,20,0.95) 0%, transparent 100%);
+  display: flex; align-items: center; gap: 28px;
+  pointer-events: none; z-index: 10;
+}
+#hud-title { font-size: 18px; font-weight: bold; color: #00d4ff; letter-spacing: 4px; text-shadow: 0 0 20px #00d4ff66; }
+.hud-stat { font-size: 11px; color: #445; letter-spacing: 1px; white-space: nowrap; }
+.hud-stat span { color: #00d4ff; }
+#hud-player { margin-left: auto; }
+#live-dot { width: 7px; height: 7px; border-radius: 50%; background: #00ff88; box-shadow: 0 0 8px #00ff88; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ── TOOLTIP ── */
+#tooltip {
+  position: fixed; pointer-events: none;
+  background: rgba(4,4,18,0.96); border: 1px solid rgba(0,212,255,0.25);
+  border-radius: 10px; padding: 14px 18px; font-size: 12px;
+  min-width: 240px; z-index: 50; display: none;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 0 40px rgba(0,212,255,0.08), inset 0 0 40px rgba(0,0,0,0.3);
+}
+.tt-header { font-size: 15px; font-weight: bold; color: #00d4ff; margin-bottom: 10px; border-bottom: 1px solid rgba(0,212,255,0.15); padding-bottom: 8px; letter-spacing: 1px; }
+.tt-row { display: flex; justify-content: space-between; gap: 20px; margin: 5px 0; }
+.tt-label { color: #445; }
+.tt-value { color: #ccc; text-align: right; font-weight: bold; }
+.tt-value.accent { color: #00d4ff; }
+.tt-hash { margin-top: 10px; font-size: 9px; color: #334; word-break: break-all; border-top: 1px solid #111; padding-top: 8px; line-height: 1.5; }
+.tt-hash:hover { color: #556; }
+
+/* ── LEGEND ── */
+#legend {
+  position: fixed; bottom: 80px; right: 24px;
+  background: rgba(4,4,18,0.92); border: 1px solid rgba(0,212,255,0.15);
+  border-radius: 10px; padding: 14px 18px; font-size: 11px; z-index: 10;
+}
+.legend-title { color: #445; margin-bottom: 10px; letter-spacing: 2px; font-size: 9px; }
+.legend-row { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+.legend-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.legend-text { color: #556; }
+.legend-divider { border: none; border-top: 1px solid #111; margin: 8px 0; }
+.legend-row .legend-bar { width: 10px; height: 3px; background: repeating-linear-gradient(90deg, #225 0px, #225 2px, transparent 2px, transparent 4px); }
+
+/* ── CONTROLS HINT ── */
+#controls-hint { position: fixed; bottom: 80px; left: 24px; font-size: 10px; color: #222; letter-spacing: 1px; line-height: 1.8; z-index: 10; }
+
+/* ── TOUR MODAL ── */
+#tour-modal {
+  position: fixed; inset: 0; z-index: 320;
+  background: rgba(5,5,20,0.97);
+  display: none; align-items: center; justify-content: center;
+}
+#tour-card {
+  background: rgba(4,4,18,0.98);
+  border: 1px solid rgba(0,212,255,0.2);
+  border-radius: 14px; padding: 28px 32px;
+  max-width: 460px; width: 92%;
+  display: flex; flex-direction: column; gap: 14px;
+  box-shadow: 0 0 60px rgba(0,212,255,0.08);
+  max-height: 88vh;
+}
+#tour-card h2 { font-size: 18px; color: #00d4ff; letter-spacing: 3px; text-shadow: 0 0 20px #00d4ff44; margin: 0; }
+#tour-body {
+  font-size: 11px; color: #889; line-height: 1.75;
+  overflow-y: auto; max-height: 52vh; padding-right: 6px;
+}
+#tour-body strong { color: #00d4ff; font-weight: bold; }
+#tour-body ul { margin: 8px 0 8px 18px; }
+#tour-body li { margin: 6px 0; }
+#tour-body .tour-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,212,255,0.12); }
+#tour-body .tour-section:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
+#tour-body code { font-size: 10px; color: #6ab; }
+#tour-continue {
+  background: linear-gradient(90deg, #0044ff, #00d4ff);
+  border: none; border-radius: 6px; padding: 12px;
+  font-family: 'Courier New', monospace; font-size: 13px;
+  color: #000; font-weight: bold; cursor: pointer; letter-spacing: 2px;
+  transition: opacity 0.2s;
+}
+#tour-continue:hover { opacity: 0.85; }
+
+/* ── WALLET MODAL ── */
+#wallet-modal {
+  position: fixed; inset: 0; z-index: 310;
+  background: rgba(5,5,20,0.97);
+  display: none; align-items: center; justify-content: center;
+}
+#wallet-card {
+  background: rgba(4,4,18,0.98);
+  border: 1px solid rgba(0,212,255,0.2);
+  border-radius: 14px; padding: 36px 40px;
+  max-width: 420px; width: 90%;
+  display: flex; flex-direction: column; gap: 14px;
+  box-shadow: 0 0 60px rgba(0,212,255,0.08);
+}
+#wallet-card h2 { font-size: 20px; color: #00d4ff; letter-spacing: 4px; text-shadow: 0 0 20px #00d4ff44; margin: 0; }
+#wallet-card .wallet-lead { font-size: 11px; color: #445; line-height: 1.7; margin: 0; }
+#btn-metamask, #btn-sign-play {
+  background: linear-gradient(90deg, #0044ff, #00d4ff);
+  border: none; border-radius: 6px; padding: 12px;
+  font-family: 'Courier New', monospace; font-size: 13px;
+  color: #000; font-weight: bold; cursor: pointer; letter-spacing: 2px;
+  transition: opacity 0.2s;
+}
+#btn-metamask:hover, #btn-sign-play:hover { opacity: 0.85; }
+#btn-sign-play { background: linear-gradient(90deg, #006644, #00cc88); }
+#wallet-connected {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px; border-radius: 8px;
+  background: rgba(0,40,60,0.35); border: 1px solid rgba(0,212,255,0.15);
+}
+#wallet-addr { font-size: 11px; color: #00d4ff; word-break: break-all; }
+#wallet-error { font-size: 11px; color: #ff5566; min-height: 18px; line-height: 1.5; }
+#wallet-error a { color: #6cf; text-decoration: underline; }
+#wallet-error.ok { color: #8a8; }
+#btn-guest {
+  background: transparent;
+  border: 1px solid rgba(0,212,255,0.35);
+  border-radius: 6px; padding: 11px;
+  font-family: 'Courier New', monospace; font-size: 12px;
+  color: #88aacc; cursor: pointer; letter-spacing: 1px;
+  transition: border-color 0.2s, color 0.2s;
+}
+#btn-guest:hover { border-color: rgba(0,212,255,0.6); color: #00d4ff; }
+#wallet-hint { font-size: 10px; color: #223; line-height: 1.6; text-align: center; }
+
+/* ── INVENTORY BAR ── */
+#inv-bar {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 4px; z-index: 20; pointer-events: none;
+}
+.inv-slot {
+  width: 44px; height: 44px;
+  background: rgba(4,4,18,0.9);
+  border: 1px solid #1a2030; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+.inv-slot.common    { border-color: #334; }
+.inv-slot.uncommon  { border-color: #0a8; box-shadow: 0 0 6px rgba(0,170,136,0.25); }
+.inv-slot.rare      { border-color: #46f; box-shadow: 0 0 6px rgba(68,102,255,0.25); }
+.inv-slot.legendary { border-color: #fa0; box-shadow: 0 0 10px rgba(255,170,0,0.35); }
+.inv-slot-empty     { border-color: #111 !important; }
+.inv-slot-new { animation: inv-pop 0.35s ease; }
+@keyframes inv-pop { 0%{transform:scale(1.45)} 100%{transform:scale(1)} }
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loading">
+  <div id="loading-title">⛓ CHAIN WALKER</div>
+  <div id="loading-chain"><span id="chain-anim"></span></div>
+  <div id="loading-bar-wrap"><div id="loading-bar"></div></div>
+  <div id="loading-sub">CONNECTING TO NETWORK...</div>
+</div>
+
+<!-- TOUR (first-time learn) -->
+<div id="tour-modal">
+  <div id="tour-card">
+    <h2>⛓ CHAIN WALKER — HOW EVERYTHING WORKS</h2>
+    <div id="tour-body">
+      <div class="tour-section">
+        <p><strong>The world.</strong> The map is an <em>isometric grid</em>. Each tile is one <strong>Bitcoin block</strong> at a real chain height. Blocks are laid out in rows: moving along one row walks backward in time block-by-block; the next row continues older blocks. Nothing here is random decoration — tower <strong>color</strong> = how many transactions were in that block; <strong>tallness</strong> = busier blocks grow taller; <strong>footprint</strong> = bigger byte-size blocks spread wider on the ground.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Filling the screen (lazy load).</strong> Only blocks <em>near what you see</em> are downloaded. <strong>Pan and zoom</strong> the camera: as you drag or scroll, the game requests block data from the public mempool.space API for newly visible tiles. Empty spots fill in as data arrives — no fixed small map.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Your goal (light “game”).</strong> You are a <strong>walker</strong> on the chain: explore, read block stats, and <strong>collect souvenirs</strong> the first time you “visit” a block (see loot below). There is no combat — the game is exploration + collection + reading real network history.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Controls.</strong> <strong>Drag</strong> = pan camera. <strong>Scroll</strong> = zoom. <strong>Hover</strong> a tower = tooltip (height, txs, fees, miner, hash…). After you connect your wallet, <strong>click</strong> a tower = walk along grid lines (up/down/left/right steps) to that tile.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Wallet &amp; signing.</strong> <strong>MetaMask</strong> gives your <strong>Ethereum address</strong> (used only as an ID here). One <strong>off-chain signature</strong> proves you control that address — it does <em>not</em> spend coins. <strong>Loot rolls</strong> are seeded from <code>your address + that block’s data</code>, so the same wallet always gets the same drops from the same block (fair, replayable). Progress (inventory, visited heights, position) is saved <strong>in this browser</strong> under your address — not on Bitcoin.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Loot — what each item “means”</strong></p>
+        <ul>
+          <li><strong>⚡ Satoshis</strong> — A score number from that block’s <em>total fees ÷ tx count</em> (average fee per tx, as a fun “pickup”). Not withdrawable; it’s a collectible stat.</li>
+          <li><strong>💎 Fee Crystal</strong> — Only if median fee was high; rarity scales with congestion. Shows that block was expensive to use.</li>
+          <li><strong>🏛 Block Seal</strong> — A souvenir stamped with that block’s <strong>height</strong> — like visiting a milestone on the chain.</li>
+          <li><strong>⛏ Pool Badge</strong> — If the miner is a <em>known</em> pool name in our list, you can get a badge — nods to who found the block.</li>
+          <li><strong>🌟 Halving Relic</strong> — Only at true <strong>halving</strong> heights (210k, 420k, …) — rare historical moments.</li>
+          <li><strong>🔮 Epoch Shard</strong> — Blocks where height is a multiple of <strong>2016</strong> (difficulty adjustment boundary).</li>
+          <li><strong>🔤 Hash Rune</strong> — One character picked deterministically from the block hash — a tiny piece of that block’s identity.</li>
+        </ul>
+        <p style="margin-top:8px;color:#667">Rarity borders on inventory slots: gray = common, teal = uncommon, blue = rare, gold = legendary.</p>
+      </div>
+      <div class="tour-section">
+        <p><strong>Other players (Waku P2P — no gas).</strong> After you enter, the game connects to the <a href="https://docs.waku.org/" target="_blank" rel="noopener" style="color:#6cf">Waku Network</a>: a decentralized relay layer (similar idea to libp2p gossip). Your <strong>grid position</strong> is broadcast as small messages — <strong>no blockchain transactions</strong>, no ETH fees. Others running the same page subscribe to the same topic and see you as a colored orb. If Waku fails to connect, you still play solo.</p>
+      </div>
+    </div>
+    <button type="button" id="tour-continue">CONTINUE TO WALLET →</button>
+  </div>
+</div>
+
+<!-- WALLET -->
+<div id="wallet-modal">
+  <div id="wallet-card">
+    <h2>⛓ IDENTITY</h2>
+    <p class="wallet-lead"><strong>Wallet (recommended):</strong> any EIP-1193 browser wallet (MetaMask, Rabby, Coinbase Wallet, Brave…). One free signature — no transaction, no gas. <strong>Guest:</strong> no install; identity is stored in this browser only.</p>
+    <button type="button" id="btn-metamask">CONNECT WALLET</button>
+    <div id="wallet-connected" style="display:none">
+      <div id="wallet-addr"></div>
+      <button type="button" id="btn-sign-play">SIGN &amp; ENTER WORLD</button>
+    </div>
+    <div id="wallet-error"></div>
+    <button type="button" id="btn-guest">PLAY AS GUEST (no wallet)</button>
+    <div id="wallet-hint">Signing is off-chain (no gas). Multiplayer uses Waku relay only. Open this page over <strong>http://localhost</strong> or <strong>https</strong> if your wallet does not inject on <code>file://</code>.</div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="hud-title">⛓ CHAIN WALKER</div>
+  <div id="live-dot"></div>
+  <div class="hud-stat">BLOCKS <span id="s-count">--</span></div>
+  <div class="hud-stat">LATEST <span id="s-height">--</span></div>
+  <div class="hud-stat">FEE <span id="s-fee">--</span> sat/vB</div>
+  <div class="hud-stat">TXS <span id="s-txs">--</span></div>
+  <div class="hud-stat" id="hud-player" style="display:none">ADDR <span id="s-addr">--</span></div>
+  <div class="hud-stat" id="hud-sats"   style="display:none">⚡ <span id="s-sats">0</span> sats</div>
+  <div class="hud-stat" id="hud-items"  style="display:none">🎒 <span id="s-items">0</span></div>
+  <div class="hud-stat" id="hud-others" style="display:none">👥 <span id="s-others">0</span> online</div>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<!-- TOOLTIP -->
+<div id="tooltip">
+  <div class="tt-header" id="tt-height">Block #000000</div>
+  <div class="tt-row"><span class="tt-label">Height</span><span class="tt-value accent" id="tt-h">--</span></div>
+  <div class="tt-row"><span class="tt-label">Transactions</span><span class="tt-value" id="tt-tx">--</span></div>
+  <div class="tt-row"><span class="tt-label">Size</span><span class="tt-value" id="tt-size">--</span></div>
+  <div class="tt-row"><span class="tt-label">Weight</span><span class="tt-value" id="tt-weight">--</span></div>
+  <div class="tt-row"><span class="tt-label">Median Fee</span><span class="tt-value accent" id="tt-fee">--</span></div>
+  <div class="tt-row"><span class="tt-label">Total Fees</span><span class="tt-value" id="tt-tfee">--</span></div>
+  <div class="tt-row"><span class="tt-label">Reward</span><span class="tt-value" id="tt-reward">--</span></div>
+  <div class="tt-row"><span class="tt-label">Miner</span><span class="tt-value accent" id="tt-miner">--</span></div>
+  <div class="tt-row"><span class="tt-label">Timestamp</span><span class="tt-value" id="tt-time">--</span></div>
+  <div class="tt-hash" id="tt-hash">--</div>
+</div>
+
+<!-- LEGEND -->
+<div id="legend">
+  <div class="legend-title">TRANSACTIONS / BLOCK</div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(260,60%,35%)"></div><div class="legend-text">&lt; 200 · Quiet</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(195,65%,40%)"></div><div class="legend-text">200–1000 · Low</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(130,75%,42%)"></div><div class="legend-text">1000–2500 · Normal</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(55,82%,48%)"></div><div class="legend-text">2500–3500 · Busy</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(10,90%,52%)"></div><div class="legend-text">&gt; 3500 · Congested</div></div>
+  <hr class="legend-divider">
+  <div class="legend-row"><div class="legend-bar"></div><div class="legend-text">Tower floors ≈ tx count</div></div>
+</div>
+
+<!-- INVENTORY BAR -->
+<div id="inv-bar"></div>
+
+<div id="controls-hint">
+  DRAG · PAN (loads blocks)<br>
+  SCROLL · ZOOM<br>
+  HOVER · INSPECT<br>
+  CLICK · MOVE
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const TILE_W        = 80;
+const TILE_H        = 40;
+const FLOOR_H       = 20;
+const MAX_FLOORS    = 14;
+const GRID_COLS     = 12;
+const API           = 'https://mempool.space/api';
+const MOVE_STEP_MS  = 300;
+const FETCH_PARALLEL  = 4;
+const VIS_PAD         = 4;
+const MAX_FETCH_RANGE = 48;
+
+/** Waku P2P — no gas. Peers relay presence over the Waku Network (see https://docs.waku.org/) */
+const WAKU_SDK_URL =
+  'https://unpkg.com/@waku/sdk@0.0.29/bundle/index.js';
+const WAKU_CONTENT_TOPIC = '/chain-walker/1/presence/json';
+const WAKU_REMOTE_STALE_MS = 25000;
+const WAKU_HEARTBEAT_MS    = 4000;
+
+const RARITY_COLOR  = { common: '#445', uncommon: '#0a8', rare: '#46f', legendary: '#fa0' };
+const HALVING_HEIGHTS = new Set([210000, 420000, 630000, 840000]);
+const KNOWN_POOLS   = new Set([
+  'AntPool','Foundry USA','F2Pool','ViaBTC','Binance Pool',
+  'MARA Pool','Braiins Pool','Luxor','BTC.com','1THash',
+  'SpiderPool','EMCDPool','Poolin',
+]);
+
+// ═══════════════════════════════════════════════════════════════
+// STATE  (lazy grid: each cell (gx,gy) → chain height = tipHeight − (gx + gy*GRID_COLS))
+// ═══════════════════════════════════════════════════════════════
+let tipHeight     = 0;
+let blockCache    = new Map();
+let fetchInflight = new Map();
+let camera        = { x: 0, y: 0, zoom: 1.0 };
+let fetchScheduled  = 0;
+let drag      = { on: false, sx: 0, sy: 0, cx: 0, cy: 0 };
+let hovered   = null;
+let animT     = {};
+let particles = [];
+let lastTs    = 0;
+
+// Player game state
+let player = {
+  address:    '',
+  color:      { h: 180, s: 70, l: 55 },
+  pgx:        0,
+  pgy:        0,
+  moving:     false,
+  path:       [],
+  pathTimer:  0,
+  inventory:  [],
+  visitedSet: new Set(),
+  totalSats:  0,
+  lootPopups: [],
+};
+let pathHighlight = [];
+let clickStart    = { x: 0, y: 0 };
+
+let remotePlayers    = [];
+let remotePeerMap    = new Map();
+let wakuNode         = null;
+let wakuEncoder      = null;
+let wakuReady        = false;
+let wakuHeartbeatId  = null;
+let wakuPruneId      = null;
+let walletUiBound    = false;
+
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+
+// ═══════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════
+function worldToScreen(wx, wy) {
+  return {
+    x: (wx - wy) * (TILE_W / 2) * camera.zoom + camera.x,
+    y: (wx + wy) * (TILE_H / 2) * camera.zoom + camera.y,
+  };
+}
+
+function screenToWorld(mx, my) {
+  const A = (TILE_W / 2) * camera.zoom;
+  const B = (TILE_H / 2) * camera.zoom;
+  const P = (mx - camera.x) / A;
+  const Q = (my - camera.y) / B;
+  return { wx: (P + Q) / 2, wy: (Q - P) / 2 };
+}
+
+function chainPos(gx, gy) {
+  return gx + gy * GRID_COLS;
+}
+
+function heightForCell(gx, gy) {
+  return tipHeight - chainPos(gx, gy);
+}
+
+function isValidCell(gx, gy) {
+  const pos = chainPos(gx, gy);
+  if (pos < 0 || pos > tipHeight) return false;
+  const h = tipHeight - pos;
+  return h >= 0;
+}
+
+async function fetchBlockByHeight(height) {
+  if (height < 0 || !Number.isFinite(height)) return null;
+  if (blockCache.has(height)) return blockCache.get(height);
+  if (fetchInflight.has(height)) return fetchInflight.get(height);
+
+  const p = (async () => {
+    try {
+      let block = null;
+      const hr = await fetch(`${API}/block-height/${height}`);
+      if (hr.ok) {
+        let raw = (await hr.text()).trim();
+        let hash = raw;
+        if (raw.startsWith('{')) {
+          const j = JSON.parse(raw);
+          hash = j.id || j.hash || '';
+        } else {
+          hash = raw.replace(/"/g, '');
+        }
+        if (hash && /^[0-9a-fA-F]{64}$/.test(hash)) {
+          const br = await fetch(`${API}/block/${hash}`);
+          if (br.ok) block = await br.json();
+        }
+      }
+      if (!block) {
+        const br2 = await fetch(`${API}/blocks`);
+        if (br2.ok) {
+          const arr = await br2.json();
+          const found = Array.isArray(arr) ? arr.find(b => b.height === height) : null;
+          if (found && found.id) {
+            const br3 = await fetch(`${API}/block/${found.id}`);
+            if (br3.ok) block = await br3.json();
+          }
+        }
+      }
+      if (!block) return null;
+      blockCache.set(height, block);
+      const cells = collectVisibleCells();
+      const hit = cells.find(c => c.h === height);
+      animT[block.id] = hit ? -(hit.gx + hit.gy) * 0.06 - 0.05 : 0;
+      const el = document.getElementById('s-count');
+      if (el) el.textContent = String(blockCache.size);
+      return block;
+    } catch (e) {
+      console.warn('fetchBlockByHeight', height, e);
+      return null;
+    } finally {
+      fetchInflight.delete(height);
+    }
+  })();
+
+  fetchInflight.set(height, p);
+  return p;
+}
+
+function visibleWorldBounds() {
+  const corners = [
+    [0, 0],
+    [canvas.width, 0],
+    [canvas.width, canvas.height],
+    [0, canvas.height],
+  ];
+  let mix = Infinity,
+    miy = Infinity,
+    mxx = -Infinity,
+    mxy = -Infinity;
+  for (const [sx, sy] of corners) {
+    const w = screenToWorld(sx, sy);
+    mix = Math.min(mix, w.wx);
+    miy = Math.min(miy, w.wy);
+    mxx = Math.max(mxx, w.wx);
+    mxy = Math.max(mxy, w.wy);
+  }
+  const pad = VIS_PAD;
+  let gx0 = Math.floor(mix) - pad;
+  let gx1 = Math.ceil(mxx) + pad;
+  let gy0 = Math.floor(miy) - pad;
+  let gy1 = Math.ceil(mxy) + pad;
+  if (gx1 - gx0 > MAX_FETCH_RANGE) {
+    const c = (gx0 + gx1) / 2;
+    gx0 = Math.floor(c - MAX_FETCH_RANGE / 2);
+    gx1 = gx0 + MAX_FETCH_RANGE;
+  }
+  if (gy1 - gy0 > MAX_FETCH_RANGE) {
+    const c = (gy0 + gy1) / 2;
+    gy0 = Math.floor(c - MAX_FETCH_RANGE / 2);
+    gy1 = gy0 + MAX_FETCH_RANGE;
+  }
+  return { gx0, gx1, gy0, gy1 };
+}
+
+function collectVisibleCells() {
+  const { gx0, gx1, gy0, gy1 } = visibleWorldBounds();
+  const out = [];
+  for (let gy = gy0; gy <= gy1; gy++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      if (!isValidCell(gx, gy)) continue;
+      const h = heightForCell(gx, gy);
+      out.push({ gx, gy, h });
+    }
+  }
+  out.sort((a, b) => a.gx + a.gy - (b.gx + b.gy));
+  return out;
+}
+
+let fetchQueue = [];
+function scheduleVisibleFetches() {
+  if (fetchScheduled) return;
+  fetchScheduled = requestAnimationFrame(() => {
+    fetchScheduled = 0;
+    const cells = collectVisibleCells();
+    for (const { h } of cells) {
+      if (!blockCache.has(h) && !fetchInflight.has(h)) fetchQueue.push(h);
+    }
+    let n = 0;
+    while (n < FETCH_PARALLEL && fetchQueue.length) {
+      const height = fetchQueue.shift();
+      if (blockCache.has(height)) continue;
+      n++;
+      fetchBlockByHeight(height);
+    }
+  });
+}
+
+function getFloors(txCount) {
+  if (!txCount || txCount < 1) return 1;
+  const norm = Math.log(Math.max(1, txCount)) / Math.log(6000);
+  return Math.max(1, Math.min(MAX_FLOORS, Math.round(norm * MAX_FLOORS)));
+}
+
+function getFootprint(blockSize) {
+  const t = Math.min(1, (blockSize || 0) / 1_500_000);
+  return 0.15 + 0.85 * Math.sqrt(t);
+}
+
+function feeColor(fee, txCount) {
+  const t  = Math.min(1, Math.max(0, txCount || 0) / 4500);
+  const h  = Math.round(260 - t * 260);
+  const s  = Math.round(60 + t * 30);
+  return {
+    top:  `hsl(${h},${s}%,55%)`,
+    side: `hsl(${h},${s}%,30%)`,
+    dark: `hsl(${h},${s}%,14%)`,
+  };
+}
+
+function fmt(n)    { return (n || 0).toLocaleString(); }
+function fmtB(b)   { if (!b) return '0 B'; if (b>1e6) return (b/1e6).toFixed(2)+' MB'; if (b>1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
+function fmtBTC(s) { return s ? (s/1e8).toFixed(5)+' ₿' : '--'; }
+function fmtTime(ts) { if (!ts) return '--'; return new Date(ts*1000).toLocaleString(); }
+function fmtAge(ts) {
+  if (!ts) return '';
+  const s = Math.floor(Date.now()/1000) - ts;
+  if (s < 60) return s+'s ago';
+  if (s < 3600) return Math.floor(s/60)+'m ago';
+  if (s < 86400) return Math.floor(s/3600)+'h ago';
+  return Math.floor(s/86400)+'d ago';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SEEDED RNG  (mulberry32, seeded via djb2)
+// ═══════════════════════════════════════════════════════════════
+function hashStr(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++)
+    h = (Math.imul(h, 33) ^ str.charCodeAt(i)) >>> 0;
+  return h >>> 0;
+}
+
+function seededRNG(seed) {
+  let s = hashStr(seed);
+  return () => {
+    s |= 0; s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOOT GENERATION  (deterministic: same block+address = same loot)
+// ═══════════════════════════════════════════════════════════════
+function generateLoot(block, address) {
+  const rng  = seededRNG(block.id + address);
+  const items = [];
+  const ext  = block.extras || {};
+  const fee  = ext.medianFee || 0;
+  const fees = ext.totalFees || 0;
+  const txs  = block.tx_count || 1;
+  const pool = ext.pool?.name || '';
+  const h    = block.height   || 0;
+  const hash = block.id       || 'a'.repeat(64);
+
+  // ⚡ Sats — always drops
+  items.push({
+    type: 'sats', icon: '⚡', rarity: 'common',
+    label: 'Satoshis',
+    value: Math.max(1, Math.floor(fees / txs)),
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // 💎 Fee Crystal — conditional on medianFee
+  if (fee >= 20) {
+    let rarity, threshold;
+    if      (fee < 50)  { rarity = 'common';    threshold = 0.80; }
+    else if (fee < 100) { rarity = 'uncommon';  threshold = 0.85; }
+    else if (fee < 200) { rarity = 'rare';      threshold = 0.70; }
+    else                { rarity = 'legendary'; threshold = 0.50; }
+    if (rng() < threshold) items.push({
+      type: 'fee_crystal', icon: '💎', rarity,
+      label: `Fee Crystal (${fee.toFixed(1)} sat/vB)`, value: fee,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  } else rng(); // keep RNG sequence consistent
+
+  // 🏛 Block Seal — always, unique per height
+  items.push({
+    type: 'block_seal', icon: '🏛', rarity: 'uncommon',
+    label: `Block Seal #${h.toLocaleString()}`, value: h,
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // ⛏ Pool Badge — from known pools only
+  if (pool && KNOWN_POOLS.has(pool) && rng() < 0.55) {
+    items.push({
+      type: 'pool_badge', icon: '⛏', rarity: 'uncommon',
+      label: `${pool} Badge`, value: 0,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  } else if (!pool || !KNOWN_POOLS.has(pool)) rng();
+
+  // 🌟 Halving Relic — LEGENDARY, only at halving blocks
+  if (HALVING_HEIGHTS.has(h)) {
+    const era = [210000,420000,630000,840000].indexOf(h) + 1;
+    items.push({
+      type: 'halving_relic', icon: '🌟', rarity: 'legendary',
+      label: `Halving Relic (Era ${era})`, value: h,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  }
+
+  // 🔮 Epoch Shard — difficulty adjustment blocks only
+  if (h > 0 && h % 2016 === 0) items.push({
+    type: 'epoch_shard', icon: '🔮', rarity: 'rare',
+    label: `Epoch Shard (Epoch ${Math.floor(h/2016)})`, value: Math.floor(h/2016),
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // 🔤 Hash Rune — 1 character from block hash
+  const ri = Math.floor(rng() * hash.length);
+  items.push({
+    type: 'hash_rune', icon: '🔤', rarity: 'common',
+    label: `Hash Rune "${hash[ri]}" (pos ${ri})`, value: ri,
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  return items;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PLAYER IDENTITY + PERSISTENCE
+// ═══════════════════════════════════════════════════════════════
+function addressToColor(addr) {
+  let h = 5381;
+  for (let i = 0; i < addr.length; i++)
+    h = (Math.imul(h, 33) ^ addr.charCodeAt(i)) >>> 0;
+  return { h: h % 360, s: 70, l: 55 };
+}
+
+function saveState() {
+  if (!player.address) return;
+  localStorage.setItem(`cw_game_${player.address}`, JSON.stringify({
+    address:    player.address,
+    totalSats:  player.totalSats,
+    visitedSet: [...player.visitedSet],
+    inventory:  player.inventory,
+    pgx:        player.pgx,
+    pgy:        player.pgy,
+    savedAt:    Date.now(),
+  }));
+  updateHUDStats();
+}
+
+function loadState(address) {
+  try {
+    const raw = localStorage.getItem(`cw_game_${address}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function updateHUDStats() {
+  document.getElementById('s-addr').textContent  = player.address.slice(0, 12) + '…';
+  document.getElementById('s-sats').textContent  = player.totalSats.toLocaleString();
+  document.getElementById('s-items').textContent = player.inventory.length;
+  const el = document.getElementById('s-others');
+  if (el) el.textContent = String(remotePlayers.length);
+}
+
+function spawnPlayer() {
+  updateHUDStats();
+  renderInventoryBar();
+  document.getElementById('hud-player').style.display = '';
+  document.getElementById('hud-sats').style.display   = '';
+  document.getElementById('hud-items').style.display  = '';
+  const ho = document.getElementById('hud-others');
+  if (ho && player.address) ho.style.display = '';
+}
+
+function initPlayer(address) {
+  player.address = address;
+  player.color   = addressToColor(address);
+  const saved    = loadState(address);
+  if (saved) {
+    player.totalSats  = saved.totalSats  || 0;
+    player.visitedSet = new Set(saved.visitedSet || []);
+    player.inventory  = saved.inventory  || [];
+    if (saved.pgx != null && saved.pgy != null) {
+      player.pgx = saved.pgx | 0;
+      player.pgy = saved.pgy | 0;
+    } else if (saved.blockIndex != null) {
+      player.pgx = saved.blockIndex % GRID_COLS;
+      player.pgy = Math.floor(saved.blockIndex / GRID_COLS);
+    } else {
+      player.pgx = 0;
+      player.pgy = 0;
+    }
+  } else {
+    player.totalSats  = 0;
+    player.visitedSet = new Set();
+    player.inventory  = [];
+    player.pgx        = 0;
+    player.pgy        = 0;
+  }
+  if (!isValidCell(player.pgx, player.pgy)) {
+    player.pgx = 0;
+    player.pgy = 0;
+  }
+  spawnPlayer();
+}
+
+function showTourModal() {
+  const m = document.getElementById('tour-modal');
+  m.style.display = 'flex';
+  document.getElementById('tour-continue').onclick = () => {
+    m.style.display = 'none';
+    showWalletModal();
+  };
+}
+
+/** EIP-1193 provider: MetaMask, Rabby, Coinbase extension, Brave, etc. */
+function getInjectedProvider() {
+  const eth = window.ethereum;
+  if (!eth) return null;
+  const multi = eth.providers;
+  if (multi && multi.length) {
+    const mm = multi.find(p => p && p.isMetaMask);
+    if (mm) return mm;
+    return multi[0];
+  }
+  return eth;
+}
+
+function getOrCreateGuestId() {
+  try {
+    let id = localStorage.getItem('cw_guest_vid');
+    if (!id) {
+      id =
+        'guest:' +
+        (globalThis.crypto && crypto.randomUUID
+          ? crypto.randomUUID()
+          : 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 14));
+      localStorage.setItem('cw_guest_vid', id);
+    }
+    return id;
+  } catch {
+    return 'guest:session-' + Date.now();
+  }
+}
+
+function showWalletModal() {
+  const modal    = document.getElementById('wallet-modal');
+  const err      = document.getElementById('wallet-error');
+  const btnConn  = document.getElementById('btn-metamask');
+  const btnSign  = document.getElementById('btn-sign-play');
+  const btnGuest = document.getElementById('btn-guest');
+  const wrap     = document.getElementById('wallet-connected');
+  const addrEl   = document.getElementById('wallet-addr');
+  modal.style.display = 'flex';
+
+  if (walletUiBound) return;
+  walletUiBound = true;
+
+  const noWalletHtml =
+    'No browser wallet detected. ' +
+    '<a href="https://metamask.io/download/" target="_blank" rel="noopener">Install MetaMask</a> ' +
+    'or another EIP-1193 wallet, or use <strong>Play as guest</strong>. ' +
+    'If the wallet is installed, open this page via <strong>http://localhost</strong> or <strong>https</strong> (not raw <code>file://</code>).';
+
+  btnConn.addEventListener('click', async () => {
+    err.classList.remove('ok');
+    err.innerHTML = '';
+    if (typeof ethers === 'undefined') {
+      err.textContent = 'ethers.js failed to load. Check your network.';
+      return;
+    }
+    const ethereum = getInjectedProvider();
+    if (!ethereum) {
+      err.innerHTML = noWalletHtml;
+      return;
+    }
+    try {
+      const provider = new ethers.BrowserProvider(ethereum);
+      await provider.send('eth_requestAccounts', []);
+      const signer = await provider.getSigner();
+      const addr   = await signer.getAddress();
+      addrEl.textContent = addr;
+      wrap.style.display = 'flex';
+      err.innerHTML = '';
+    } catch (x) {
+      err.textContent = x.shortMessage || x.message || String(x);
+    }
+  });
+
+  btnSign.addEventListener('click', async () => {
+    err.classList.remove('ok');
+    err.innerHTML = '';
+    if (typeof ethers === 'undefined') return;
+    const ethereum = getInjectedProvider();
+    if (!ethereum) {
+      err.innerHTML = noWalletHtml;
+      return;
+    }
+    try {
+      const provider = new ethers.BrowserProvider(ethereum);
+      const signer = await provider.getSigner();
+      const addr   = (await signer.getAddress()).toLowerCase();
+      const net    = await provider.getNetwork();
+      const msg =
+        'Chain Walker\nSign to authorize play session\n' +
+        `chainId:${net.chainId}\n` +
+        `address:${addr}`;
+      await signer.signMessage(msg);
+      modal.style.display = 'none';
+      initPlayer(addr);
+      void initWakuPresence();
+    } catch (x) {
+      err.textContent = x.shortMessage || x.message || String(x);
+    }
+  });
+
+  btnGuest.addEventListener('click', () => {
+    err.classList.add('ok');
+    err.textContent = 'Entering as guest…';
+    modal.style.display = 'none';
+    initPlayer(getOrCreateGuestId());
+    void initWakuPresence();
+  });
+}
+
+function refreshRemotePlayersList() {
+  const now = Date.now();
+  const self = player.address ? player.address.toLowerCase() : '';
+  remotePlayers = [];
+  for (const [addr, o] of remotePeerMap) {
+    if (now - o.ts > WAKU_REMOTE_STALE_MS) continue;
+    if (addr === self) continue;
+    remotePlayers.push({ address: addr, gx: o.gx, gy: o.gy });
+  }
+  updateHUDStats();
+}
+
+function pruneRemotePeers() {
+  const now = Date.now();
+  for (const [k, v] of remotePeerMap) {
+    if (now - v.ts > WAKU_REMOTE_STALE_MS) remotePeerMap.delete(k);
+  }
+  refreshRemotePlayersList();
+}
+
+async function broadcastPresenceWaku() {
+  if (!wakuReady || !wakuNode || !wakuEncoder || !player.address) return;
+  try {
+    const payload = new TextEncoder().encode(
+      JSON.stringify({
+        ver: 1,
+        a: player.address,
+        gx: player.pgx,
+        gy: player.pgy,
+        ts: Date.now(),
+      })
+    );
+    await wakuNode.lightPush.send(wakuEncoder, { payload });
+  } catch (_) {}
+}
+
+async function initWakuPresence() {
+  if (!player.address) return;
+  try {
+    const { createLightNode, createEncoder, createDecoder, Protocols } = await import(WAKU_SDK_URL);
+    const node = await createLightNode({
+      defaultBootstrap: true,
+      networkConfig: {
+        clusterId: 1,
+        contentTopics: [WAKU_CONTENT_TOPIC],
+      },
+    });
+    await node.start();
+    await node.waitForPeers([Protocols.LightPush, Protocols.Filter]);
+
+    const encoder = createEncoder({
+      contentTopic: WAKU_CONTENT_TOPIC,
+      ephemeral: true,
+    });
+    const decoder = createDecoder(WAKU_CONTENT_TOPIC);
+
+    const { error, subscription } = await node.filter.createSubscription({
+      clusterId: 1,
+      contentTopics: [WAKU_CONTENT_TOPIC],
+    });
+    if (error) throw new Error(String(error));
+
+    await subscription.subscribe([decoder], wakuMsg => {
+      try {
+        if (!wakuMsg.payload || !wakuMsg.payload.length) return;
+        const j = JSON.parse(new TextDecoder().decode(wakuMsg.payload));
+        if (j.ver !== 1 || typeof j.a !== 'string' || j.gx == null || j.gy == null) return;
+        const al = j.a.toLowerCase();
+        if (player.address && al === player.address.toLowerCase()) return;
+        remotePeerMap.set(al, { gx: j.gx | 0, gy: j.gy | 0, ts: Date.now() });
+        refreshRemotePlayersList();
+      } catch (_) {}
+    });
+
+    wakuNode = node;
+    wakuEncoder = encoder;
+    wakuReady = true;
+
+    if (wakuHeartbeatId) clearInterval(wakuHeartbeatId);
+    wakuHeartbeatId = setInterval(broadcastPresenceWaku, WAKU_HEARTBEAT_MS);
+    if (wakuPruneId) clearInterval(wakuPruneId);
+    wakuPruneId = setInterval(pruneRemotePeers, 3000);
+
+    setTimeout(broadcastPresenceWaku, 800);
+  } catch (e) {
+    console.warn('Waku P2P unavailable (solo mode):', e);
+    wakuReady = false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MOVEMENT + PATHFINDING
+// ═══════════════════════════════════════════════════════════════
+function manhattanPath(fx, fy, tx, ty) {
+  const path = [];
+  let col = fx,
+    row = fy;
+  const dc = tx > col ? 1 : -1;
+  while (col !== tx) {
+    col += dc;
+    if (!isValidCell(col, row)) break;
+    path.push({ gx: col, gy: row });
+  }
+  const dr = ty > row ? 1 : -1;
+  while (row !== ty) {
+    row += dr;
+    if (!isValidCell(col, row)) break;
+    path.push({ gx: col, gy: row });
+  }
+  return path;
+}
+
+async function ensureHeightsForCells(cells) {
+  const hs = new Set();
+  for (const c of cells) {
+    if (!isValidCell(c.gx, c.gy)) continue;
+    hs.add(heightForCell(c.gx, c.gy));
+  }
+  await Promise.all([...hs].map(h => fetchBlockByHeight(h)));
+}
+
+async function planPath(tgx, tgy) {
+  if (tgx === player.pgx && tgy === player.pgy) return;
+  const path = manhattanPath(player.pgx, player.pgy, tgx, tgy);
+  await ensureHeightsForCells(path);
+  player.path = path;
+  player.moving = player.path.length > 0;
+  player.pathTimer = MOVE_STEP_MS;
+  pathHighlight = [{ gx: tgx, gy: tgy }, ...player.path];
+}
+
+function addItemsToInventory(items) {
+  items.forEach(item => {
+    if (item.type === 'sats') player.totalSats += item.value;
+  });
+  player.inventory.push(...items);
+  if (player.inventory.length > 32)
+    player.inventory.splice(0, player.inventory.length - 32);
+}
+
+function onArriveAtBlock(gx, gy) {
+  player.pgx = gx;
+  player.pgy = gy;
+  const h = heightForCell(gx, gy);
+  const block = blockCache.get(h);
+  if (!block) return;
+  if (!player.visitedSet.has(block.height)) {
+    const items = generateLoot(block, player.address);
+    addItemsToInventory(items);
+    player.visitedSet.add(block.height);
+    player.lootPopups.push({ gx, gy, items, age: 0, maxAge: 2.5 });
+    renderInventoryBar();
+    saveState();
+  }
+}
+
+function updatePlayer(dt) {
+  if (!player.moving || !player.address) return;
+  player.pathTimer -= dt * 1000;
+  if (player.pathTimer <= 0) {
+    if (player.path.length > 0) {
+      const next = player.path.shift();
+      onArriveAtBlock(next.gx, next.gy);
+      player.pathTimer = MOVE_STEP_MS;
+    }
+    if (player.path.length === 0) {
+      player.moving = false;
+      pathHighlight = [];
+      broadcastPresenceWaku();
+    }
+  }
+}
+
+function updateLootPopups(dt) {
+  for (let i = player.lootPopups.length - 1; i >= 0; i--) {
+    player.lootPopups[i].age += dt;
+    if (player.lootPopups[i].age >= player.lootPopups[i].maxAge)
+      player.lootPopups.splice(i, 1);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DRAW SINGLE BUILDING
+// ═══════════════════════════════════════════════════════════════
+function drawBuilding(block, gx, gy, animFactor) {
+  const p   = worldToScreen(gx, gy);
+  const cx  = p.x, cy = p.y;
+  const fp  = getFootprint(block.size);
+  const tw  = TILE_W * camera.zoom * fp;
+  const th  = TILE_H * camera.zoom * fp;
+  const fh  = FLOOR_H * camera.zoom;
+  const floors = getFloors(block.tx_count);
+  const totalH = Math.round(floors * fh * animFactor);
+  const c      = feeColor(block.extras?.medianFee, block.tx_count);
+  const isHov  = (hovered === block);
+
+  // Ground tile
+  ctx.beginPath();
+  ctx.moveTo(cx, cy); ctx.lineTo(cx+tw/2, cy+th/2);
+  ctx.lineTo(cx, cy+th); ctx.lineTo(cx-tw/2, cy+th/2);
+  ctx.closePath();
+  ctx.fillStyle   = isHov ? '#12122a' : '#09091e';
+  ctx.fill();
+  ctx.strokeStyle = isHov ? 'rgba(0,212,255,0.35)' : 'rgba(0,212,255,0.08)';
+  ctx.lineWidth   = 1;
+  ctx.stroke();
+
+  if (totalH < 1) return;
+
+  const tL = { x: cx-tw/2, y: cy+th/2 };
+  const tR = { x: cx+tw/2, y: cy+th/2 };
+  const tF = { x: cx,      y: cy+th   };
+  const tLt = { x: tL.x, y: tL.y - totalH };
+  const tRt = { x: tR.x, y: tR.y - totalH };
+  const tFt = { x: tF.x, y: tF.y - totalH };
+
+  // Left face
+  ctx.beginPath();
+  ctx.moveTo(tL.x,tL.y); ctx.lineTo(tF.x,tF.y);
+  ctx.lineTo(tFt.x,tFt.y); ctx.lineTo(tLt.x,tLt.y);
+  ctx.closePath(); ctx.fillStyle = c.dark; ctx.fill();
+
+  // Right face
+  ctx.beginPath();
+  ctx.moveTo(tR.x,tR.y); ctx.lineTo(tF.x,tF.y);
+  ctx.lineTo(tFt.x,tFt.y); ctx.lineTo(tRt.x,tRt.y);
+  ctx.closePath(); ctx.fillStyle = c.side; ctx.fill();
+
+  // Floor lines
+  if (camera.zoom > 0.55 && animFactor > 0.5) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.5;
+    for (let f = 1; f < floors; f++) {
+      ctx.beginPath();
+      ctx.moveTo(tF.x, tF.y - f*fh*animFactor);
+      ctx.lineTo(tR.x, tR.y - f*fh*animFactor);
+      ctx.stroke();
+    }
+  }
+
+  // Top diamond
+  ctx.beginPath();
+  ctx.moveTo(cx, cy-totalH); ctx.lineTo(cx+tw/2, cy+th/2-totalH);
+  ctx.lineTo(cx, cy+th-totalH); ctx.lineTo(cx-tw/2, cy+th/2-totalH);
+  ctx.closePath();
+  if (isHov) { ctx.shadowColor = c.top; ctx.shadowBlur = 24*camera.zoom; }
+  ctx.fillStyle = c.top; ctx.fill();
+  if (isHov) { ctx.strokeStyle = c.top; ctx.lineWidth = 1.5; ctx.stroke(); ctx.shadowBlur = 0; }
+
+  // Block height label
+  if (camera.zoom > 0.65 && animFactor > 0.85) {
+    ctx.fillStyle    = 'rgba(0,0,0,0.75)';
+    ctx.font         = `bold ${Math.round(8*camera.zoom)}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('#'+block.height, cx, cy+th/2-totalH-8*camera.zoom);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DRAW CHAIN CONNECTIONS
+// ═══════════════════════════════════════════════════════════════
+function drawChainLinks() {
+  const cells = collectVisibleCells();
+  const set = new Set(cells.map(c => `${c.gx},${c.gy}`));
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 5]);
+  for (const { gx, gy, h } of cells) {
+    const nx = gx + 1;
+    if (!set.has(`${nx},${gy}`)) continue;
+    const hn = heightForCell(nx, gy);
+    if (h !== hn + 1) continue;
+    const ba = blockCache.get(h);
+    const bb = blockCache.get(hn);
+    if (!ba || !bb) continue;
+    const aA = animT[ba.id] || 0,
+      aB = animT[bb.id] || 0;
+    if (aA < 0.05 || aB < 0.05) continue;
+    const pA = worldToScreen(gx, gy),
+      pB = worldToScreen(nx, gy);
+    ctx.strokeStyle = `rgba(0,212,255,${Math.min(aA, aB) * 0.18})`;
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y + TILE_H * camera.zoom * 0.5);
+    ctx.lineTo(pB.x, pB.y + TILE_H * camera.zoom * 0.5);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PARTICLES
+// ═══════════════════════════════════════════════════════════════
+function spawnParticles() {
+  if (particles.length > 400) return;
+  const cells = collectVisibleCells();
+  for (const { gx, gy, h } of cells) {
+    const block = blockCache.get(h);
+    if (!block) continue;
+    const anim = animT[block.id] || 0;
+    if (anim < 0.95) continue;
+    if (Math.random() > Math.min(1, (block.tx_count || 0) / 2000) * 0.06) continue;
+    const pos = worldToScreen(gx, gy);
+    const fh = FLOOR_H * camera.zoom;
+    const totalH = getFloors(block.tx_count) * fh;
+    const c = feeColor(block.extras?.medianFee, block.tx_count);
+    particles.push({
+      x: pos.x + (Math.random() - 0.5) * TILE_W * camera.zoom * 0.4,
+      y: pos.y + (TILE_H * camera.zoom) / 2 - totalH,
+      vx: (Math.random() - 0.5) * 25,
+      vy: -Math.random() * 55 - 15,
+      alpha: 0.8,
+      color: c.top,
+      r: Math.random() * 1.5 + 0.5,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length-1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 5*dt; p.alpha -= dt*1.1;
+    if (p.alpha <= 0) particles.splice(i,1);
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = Math.max(0, p.alpha*0.7);
+    ctx.fillStyle   = p.color;
+    ctx.shadowColor = p.color; ctx.shadowBlur = 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GAME RENDERING
+// ═══════════════════════════════════════════════════════════════
+function getBlockTopCenter(block, gx, gy) {
+  if (!block) return { x: 0, y: 0 };
+  const p = worldToScreen(gx, gy);
+  const fp = getFootprint(block?.size);
+  const th = TILE_H * camera.zoom * fp;
+  const fh = FLOOR_H * camera.zoom;
+  const floors = getFloors(block?.tx_count);
+  const totalH = floors * fh * Math.max(0, animT[block?.id] || 0);
+  return { x: p.x, y: p.y + th / 2 - totalH };
+}
+
+function drawPathHighlight() {
+  if (pathHighlight.length === 0 || !player.address) return;
+  ctx.save();
+  pathHighlight.forEach((cell, si) => {
+    const h = heightForCell(cell.gx, cell.gy);
+    const block = blockCache.get(h);
+    if (!block) return;
+    const p = worldToScreen(cell.gx, cell.gy);
+    const fp = getFootprint(block.size);
+    const tw = TILE_W * camera.zoom * fp;
+    const th = TILE_H * camera.zoom * fp;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x + tw / 2, p.y + th / 2);
+    ctx.lineTo(p.x, p.y + th);
+    ctx.lineTo(p.x - tw / 2, p.y + th / 2);
+    ctx.closePath();
+    ctx.fillStyle = si === 0 ? 'rgba(0,212,255,0.2)' : 'rgba(0,212,255,0.09)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,212,255,0.45)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawVisitedOverlay(block, gx, gy, animFactor) {
+  if (!player.address || !player.visitedSet.has(block.height)) return;
+  if (animFactor < 0.5) return;
+  const p  = worldToScreen(gx, gy);
+  const fp = getFootprint(block.size);
+  const tw = TILE_W * camera.zoom * fp;
+  const th = TILE_H * camera.zoom * fp;
+  const fh = FLOOR_H * camera.zoom;
+  const totalH = getFloors(block.tx_count) * fh * animFactor;
+  ctx.save();
+  // Dim top face
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y-totalH); ctx.lineTo(p.x+tw/2, p.y+th/2-totalH);
+  ctx.lineTo(p.x, p.y+th-totalH); ctx.lineTo(p.x-tw/2, p.y+th/2-totalH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
+  // ✓ stamp
+  if (camera.zoom > 0.55) {
+    ctx.fillStyle    = `rgba(0,212,255,${0.3 + camera.zoom * 0.2})`;
+    ctx.font         = `bold ${Math.round(10*camera.zoom)}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✓', p.x, p.y+th/2-totalH);
+  }
+  ctx.restore();
+}
+
+function drawRemotePlayers() {
+  if (!player.address || remotePlayers.length === 0) return;
+  remotePlayers.forEach(r => {
+    const gx = r.gx,
+      gy = r.gy;
+    if (!isValidCell(gx, gy)) return;
+    const h = heightForCell(gx, gy);
+    const block = blockCache.get(h);
+    if (!block) return;
+    const pos = getBlockTopCenter(block, gx, gy);
+    const col = addressToColor(r.address);
+    const rOrb = 7 * camera.zoom;
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle    = `hsl(${col.h},${col.s}%,${col.l}%)`;
+    ctx.shadowColor  = `hsl(${col.h},${col.s}%,${col.l}%)`;
+    ctx.shadowBlur   = 12;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y - 4 * camera.zoom, rOrb, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth   = 1;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (camera.zoom > 0.55) {
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font      = `${Math.round(8 * camera.zoom)}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText(r.address.slice(0, 4) + '…', pos.x, pos.y - 14 * camera.zoom);
+    }
+    ctx.restore();
+  });
+}
+
+function drawPlayer() {
+  if (!player.address || !tipHeight) return;
+  const h0 = heightForCell(player.pgx, player.pgy);
+  const block = blockCache.get(h0);
+  if (!block) return;
+
+  let pos;
+  if (player.moving && player.path.length > 0 && player.pathTimer > 0) {
+    const progress = 1 - player.pathTimer / MOVE_STEP_MS;
+    const n = player.path[0];
+    const hn = heightForCell(n.gx, n.gy);
+    const nb = blockCache.get(hn);
+    const cur = getBlockTopCenter(block, player.pgx, player.pgy);
+    const next = nb ? getBlockTopCenter(nb, n.gx, n.gy) : cur;
+    pos = {
+      x: cur.x + (next.x - cur.x) * progress,
+      y: cur.y + (next.y - cur.y) * progress,
+    };
+  } else {
+    pos = getBlockTopCenter(block, player.pgx, player.pgy);
+  }
+
+  const sz = 14 * camera.zoom;
+  const { h, s, l } = player.color;
+  ctx.save();
+  ctx.shadowColor = `hsl(${h},${s}%,${l}%)`;
+  ctx.shadowBlur  = 16;
+  ctx.beginPath();
+  ctx.moveTo(pos.x,       pos.y - sz/2);
+  ctx.lineTo(pos.x + sz/2, pos.y       );
+  ctx.lineTo(pos.x,       pos.y + sz/2);
+  ctx.lineTo(pos.x - sz/2, pos.y       );
+  ctx.closePath();
+  ctx.fillStyle   = `hsl(${h},${s}%,${l}%)`;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth   = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawLootPopups() {
+  if (!player.address) return;
+  ctx.save();
+  player.lootPopups.forEach(popup => {
+    const h = heightForCell(popup.gx, popup.gy);
+    const b = blockCache.get(h);
+    if (!b) return;
+    const t      = popup.age / popup.maxAge;
+    const alpha  = Math.max(0, 1 - t * t);
+    const floatY = popup.age * 38 * camera.zoom;
+    const pos    = getBlockTopCenter(b, popup.gx, popup.gy);
+
+    // Build display string: sats first, then rarest items
+    const nonSats = popup.items
+      .filter(i => i.type !== 'sats')
+      .sort((a, b) => {
+        const order = { legendary: 0, rare: 1, uncommon: 2, common: 3 };
+        return order[a.rarity] - order[b.rarity];
+      });
+    const satsItem = popup.items.find(i => i.type === 'sats');
+    const shown = nonSats.slice(0, 3);
+    if (satsItem) shown.unshift(satsItem);
+
+    const parts = shown.map(i => i.type === 'sats' ? `⚡${i.value.toLocaleString()}` : i.icon);
+    const text  = parts.join(' ');
+
+    ctx.globalAlpha  = alpha;
+    ctx.shadowColor  = '#00d4ff';
+    ctx.shadowBlur   = 10;
+    ctx.fillStyle    = '#ffffff';
+    ctx.font         = `${Math.round(13 * Math.min(camera.zoom, 1.5))}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, pos.x, pos.y - 18*camera.zoom - floatY);
+  });
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function renderInventoryBar() {
+  const bar = document.getElementById('inv-bar');
+  if (!bar) return;
+  const slots  = 8;
+  const recent = player.inventory.slice(-slots);
+  let html = '';
+  for (let i = 0; i < slots; i++) {
+    const item  = recent[i];
+    const isNew = (i === recent.length - 1);
+    if (item) {
+      html += `<div class="inv-slot ${item.rarity}${isNew ? ' inv-slot-new' : ''}" title="${item.label}">${item.icon}</div>`;
+    } else {
+      html += `<div class="inv-slot inv-slot-empty"></div>`;
+    }
+  }
+  bar.innerHTML = html;
+}
+
+function drawLoadingTile(gx, gy) {
+  const p = worldToScreen(gx, gy);
+  const tw = TILE_W * camera.zoom * 0.42;
+  const th = TILE_H * camera.zoom * 0.42;
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y);
+  ctx.lineTo(p.x + tw / 2, p.y + th / 2);
+  ctx.lineTo(p.x, p.y + th);
+  ctx.lineTo(p.x - tw / 2, p.y + th / 2);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(22,22,40,0.55)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,212,255,0.12)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN RENDER
+// ═══════════════════════════════════════════════════════════════
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  scheduleVisibleFetches();
+
+  ctx.fillStyle = 'rgba(0,212,255,0.025)';
+  const dot = 32 * camera.zoom;
+  const ox = ((camera.x % dot) + dot) % dot,
+    oy = ((camera.y % dot) + dot) % dot;
+  for (let x = ox - dot; x < canvas.width + dot; x += dot)
+    for (let y = oy - dot; y < canvas.height + dot; y += dot) {
+      ctx.beginPath();
+      ctx.arc(x, y, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+  drawChainLinks();
+  drawPathHighlight();
+
+  const tiles = collectVisibleCells();
+  tiles.sort((a, b) => a.gx + a.gy - (b.gx + b.gy));
+
+  for (const { gx, gy, h } of tiles) {
+    const block = blockCache.get(h);
+    if (block) {
+      const anim = Math.max(0, Math.min(1, animT[block.id] ?? 0));
+      drawBuilding(block, gx, gy, anim);
+      drawVisitedOverlay(block, gx, gy, anim);
+    } else {
+      drawLoadingTile(gx, gy);
+    }
+  }
+
+  drawRemotePlayers();
+  drawPlayer();
+  drawLootPopups();
+  drawParticles();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ANIMATION LOOP
+// ═══════════════════════════════════════════════════════════════
+function loop(ts) {
+  const dt = Math.min((ts-lastTs)/1000, 0.05);
+  lastTs = ts;
+
+  for (const key in animT)
+    if (animT[key] < 1) animT[key] = Math.min(1, animT[key]+dt*1.8);
+
+  updatePlayer(dt);
+  updateLootPopups(dt);
+  spawnParticles();
+  updateParticles(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HIT TEST
+// ═══════════════════════════════════════════════════════════════
+function blockAt(mx, my) {
+  let best = null,
+    bestZ = -Infinity;
+  const cells = collectVisibleCells();
+  for (const { gx, gy, h } of cells) {
+    const block = blockCache.get(h);
+    if (!block) continue;
+    const pos = worldToScreen(gx, gy);
+    const cx = pos.x,
+      cy = pos.y;
+    const fp = getFootprint(block.size);
+    const tw = TILE_W * camera.zoom * fp,
+      th = TILE_H * camera.zoom * fp;
+    const fh = FLOOR_H * camera.zoom;
+    const totalH = getFloors(block.tx_count) * fh * Math.max(0, animT[block.id] || 0);
+    if (mx < cx - tw / 2 - 2 || mx > cx + tw / 2 + 2) continue;
+    if (my < cy - totalH - 2 || my > cy + th + 2) continue;
+    const tcx = cx,
+      tcy = cy + th / 2 - totalH;
+    const dx = (mx - tcx) / (tw / 2),
+      dy = (my - tcy) / (th / 2);
+    if (Math.abs(dx) + Math.abs(dy) <= 1.2) {
+      const z = gx + gy;
+      if (z > bestZ) {
+        bestZ = z;
+        best = block;
+      }
+      continue;
+    }
+    if (mx >= cx - tw / 2 && mx <= cx && my >= cy + th / 2 - totalH && my <= cy + th) {
+      const z = gx + gy;
+      if (z > bestZ) {
+        bestZ = z;
+        best = block;
+      }
+      continue;
+    }
+    if (mx >= cx && mx <= cx + tw / 2 && my >= cy + th / 2 - totalH && my <= cy + th) {
+      const z = gx + gy;
+      if (z > bestZ) {
+        bestZ = z;
+        best = block;
+      }
+    }
+  }
+  return best;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+const ttp = document.getElementById('tooltip');
+
+function showTip(block, mx, my) {
+  const fee = block.extras?.medianFee;
+  document.getElementById('tt-height').textContent = `⬡ Block #${block.height.toLocaleString()}`;
+  document.getElementById('tt-h').textContent      = `#${block.height.toLocaleString()} · ${fmtAge(block.timestamp)}`;
+  document.getElementById('tt-tx').textContent     = fmt(block.tx_count)+' txs';
+  document.getElementById('tt-size').textContent   = fmtB(block.size);
+  document.getElementById('tt-weight').textContent = block.weight ? fmt(block.weight)+' WU' : '--';
+  document.getElementById('tt-fee').textContent    = fee ? fee.toFixed(1)+' sat/vB' : '--';
+  document.getElementById('tt-tfee').textContent   = fmtBTC(block.extras?.totalFees);
+  document.getElementById('tt-reward').textContent = fmtBTC(block.extras?.reward);
+  document.getElementById('tt-miner').textContent  = block.extras?.pool?.name || 'Unknown';
+  document.getElementById('tt-time').textContent   = fmtTime(block.timestamp);
+  document.getElementById('tt-hash').textContent   = block.id || '--';
+  let tx = mx+24, ty = my-20;
+  if (tx+260>window.innerWidth) tx = mx-264;
+  if (ty<20) ty = 20;
+  if (ty+320>window.innerHeight) ty = window.innerHeight-320;
+  ttp.style.left = tx+'px'; ttp.style.top = ty+'px'; ttp.style.display = 'block';
+}
+function hideTip() { ttp.style.display = 'none'; }
+
+// ═══════════════════════════════════════════════════════════════
+// EVENTS
+// ═══════════════════════════════════════════════════════════════
+canvas.addEventListener('mousemove', e => {
+  if (drag.on) {
+    camera.x = drag.cx + e.clientX - drag.sx;
+    camera.y = drag.cy + e.clientY - drag.sy;
+    hideTip(); return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const hit  = blockAt(e.clientX-rect.left, e.clientY-rect.top);
+  if (hit) { hovered = hit; showTip(hit, e.clientX, e.clientY); }
+  else     { hovered = null; hideTip(); }
+});
+
+canvas.addEventListener('mousedown', e => {
+  drag.on = true;
+  drag.sx = e.clientX; drag.sy = e.clientY;
+  drag.cx = camera.x;  drag.cy = camera.y;
+  clickStart = { x: e.clientX, y: e.clientY };
+  canvas.classList.add('dragging');
+});
+
+window.addEventListener('mouseup', e => {
+  drag.on = false;
+  canvas.classList.remove('dragging');
+  // Click detection: only if mouse barely moved
+  const dist = Math.hypot(e.clientX - clickStart.x, e.clientY - clickStart.y);
+  if (dist < 5 && player.address) {
+    const rect = canvas.getBoundingClientRect();
+    const hit  = blockAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (hit) {
+      const cells = collectVisibleCells();
+      const cell = cells.find(c => blockCache.get(c.h) === hit);
+      if (cell && (cell.gx !== player.pgx || cell.gy !== player.pgy))
+        void planPath(cell.gx, cell.gy).catch(() => {});
+    }
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  drag.on = false; hovered = null; hideTip();
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const zf = e.deltaY>0 ? 0.88 : 1.14;
+  const nz = Math.max(0.25, Math.min(3.0, camera.zoom*zf));
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX-rect.left, my = e.clientY-rect.top;
+  camera.x = mx-(mx-camera.x)*(nz/camera.zoom);
+  camera.y = my-(my-camera.y)*(nz/camera.zoom);
+  camera.zoom = nz;
+}, { passive: false });
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════════════════════════════════════
+// LOADING ANIMATION
+// ═══════════════════════════════════════════════════════════════
+let chainTick = 0;
+const chainAnim = document.getElementById('chain-anim');
+function animateChain() {
+  const N = 8; let html = '';
+  for (let i = 0; i < N; i++) {
+    const lit = (i <= chainTick%N);
+    html += `<div class="chain-block${lit?' lit':''}">▣</div>`;
+    if (i < N-1) html += '<span style="color:#112;font-size:14px">─</span>';
+  }
+  chainAnim.innerHTML = html; chainTick++;
+}
+const chainInterval = setInterval(animateChain, 200);
+
+// ═══════════════════════════════════════════════════════════════
+// DATA FETCHING
+// ═══════════════════════════════════════════════════════════════
+async function loadData() {
+  const bar = document.getElementById('loading-bar');
+  const sub = document.getElementById('loading-sub');
+  try {
+    sub.textContent = 'FETCHING CHAIN TIP...';
+    bar.style.width = '10%';
+    const tr = await fetch(`${API}/blocks/tip/height`);
+    if (!tr.ok) throw new Error('Could not read tip height');
+    tipHeight = Number((await tr.text()).trim());
+    if (!Number.isFinite(tipHeight) || tipHeight < 1) throw new Error('Invalid tip');
+
+    document.getElementById('s-height').textContent = '#' + tipHeight.toLocaleString();
+    camera.x = canvas.width / 2;
+    camera.y = canvas.height / 2 + 60;
+    bar.style.width = '35%';
+    sub.textContent = 'LOADING VISIBLE BLOCKS...';
+
+    await fetchBlockByHeight(tipHeight);
+    bar.style.width = '55%';
+    await Promise.all([
+      fetchBlockByHeight(tipHeight - 1),
+      fetchBlockByHeight(Math.max(0, tipHeight - GRID_COLS)),
+    ]);
+
+    bar.style.width = '85%';
+    const latest = blockCache.get(tipHeight);
+    if (latest) {
+      document.getElementById('s-count').textContent = String(blockCache.size);
+      document.getElementById('s-fee').textContent = (latest.extras?.medianFee ?? '--').toString().slice(0, 5);
+      document.getElementById('s-txs').textContent = fmt(latest.tx_count);
+    }
+
+    bar.style.width = '100%';
+    sub.textContent = 'ENTERING WORLD...';
+    await new Promise(r => setTimeout(r, 400));
+
+    clearInterval(chainInterval);
+    const loading = document.getElementById('loading');
+    loading.style.transition = 'opacity 0.7s ease';
+    loading.style.opacity = '0';
+    setTimeout(() => {
+      loading.remove();
+      showTourModal();
+    }, 750);
+  } catch (err) {
+    document.getElementById('loading-sub').textContent = '✗ ERROR: ' + err.message;
+    console.error(err);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════════
+resize();
+requestAnimationFrame(ts => { lastTs = ts; loop(ts); });
+loadData();
+</script>
+</body>
+</html>

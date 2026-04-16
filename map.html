@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>⛓ Blockchain Map</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #040407;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+}
+
+#canvas { display: block; cursor: grab; }
+#canvas.dragging { cursor: grabbing; }
+
+/* ── HUD ── */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, rgba(4,4,7,0.92) 0%, transparent 100%);
+  display: flex; align-items: center; gap: 20px;
+  pointer-events: none;
+}
+#hud-title {
+  font-size: 15px; font-weight: bold;
+  color: #00ccff; letter-spacing: 4px;
+  text-shadow: 0 0 16px #00ccff55;
+}
+.stat { font-size: 11px; color: #2a3040; letter-spacing: 1px; }
+.stat b { color: #00ccff; font-weight: normal; }
+#live {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: #00ff88; box-shadow: 0 0 7px #00ff88;
+  animation: pulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.15} }
+
+/* ── TOOLTIP ── */
+#tooltip {
+  position: fixed; z-index: 50; pointer-events: none;
+  background: rgba(3,3,9,0.97);
+  border: 1px solid rgba(0,204,255,0.18);
+  border-radius: 9px; padding: 13px 17px; min-width: 235px;
+  font-size: 12px; display: none;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.7), 0 0 0 1px rgba(0,204,255,0.06);
+  backdrop-filter: blur(8px);
+}
+#tt-title {
+  font-size: 14px; font-weight: bold;
+  color: #00ccff; margin-bottom: 10px;
+  padding-bottom: 8px; border-bottom: 1px solid rgba(0,204,255,0.1);
+  letter-spacing: 1px;
+}
+.tt-row {
+  display: flex; justify-content: space-between;
+  gap: 16px; margin: 4px 0;
+  color: #2a3040;
+}
+.tt-row span { color: #c0cce0; text-align: right; }
+.tt-row span.hot { color: #ff8844; }
+.tt-row span.cool { color: #44ccff; }
+#tt-hash {
+  margin-top: 9px; padding-top: 8px;
+  border-top: 1px solid #0d1018;
+  font-size: 9px; color: #1e2530;
+  word-break: break-all; line-height: 1.55;
+}
+
+/* ── LEGEND ── */
+#legend {
+  position: fixed; bottom: 20px; right: 20px; z-index: 20;
+  background: rgba(3,3,9,0.9);
+  border: 1px solid rgba(0,204,255,0.1);
+  border-radius: 9px; padding: 12px 16px;
+  font-size: 10px;
+}
+#legend-title { color: #2a3040; letter-spacing: 2px; margin-bottom: 9px; }
+.leg { display: flex; align-items: center; gap: 9px; margin: 5px 0; }
+.leg-dot { width: 10px; height: 10px; border-radius: 1px; flex-shrink: 0; }
+.leg-txt { color: #2a3040; }
+
+/* ── CORNER HINT ── */
+#hint {
+  position: fixed; bottom: 20px; left: 20px; z-index: 20;
+  font-size: 10px; color: #151a22; letter-spacing: 1px; line-height: 1.9;
+}
+</style>
+</head>
+<body>
+
+<canvas id="canvas"></canvas>
+
+<div id="hud">
+  <div id="hud-title">⛓ BLOCKCHAIN MAP</div>
+  <div id="live"></div>
+  <div class="stat">TIP &nbsp;<b id="s-tip">…</b></div>
+  <div class="stat">VIEW <b id="s-view">…</b></div>
+  <div class="stat">ZOOM <b id="s-zoom">1.00×</b></div>
+  <div class="stat" id="s-load" style="color:#334"></div>
+</div>
+
+<div id="tooltip">
+  <div id="tt-title">Block #---</div>
+  <div class="tt-row">Height     <span id="tt-h">--</span></div>
+  <div class="tt-row">Txs        <span id="tt-tx">--</span></div>
+  <div class="tt-row">Size       <span id="tt-sz">--</span></div>
+  <div class="tt-row">Fill       <span id="tt-fill">--</span></div>
+  <div class="tt-row">Median fee <span id="tt-fee">--</span></div>
+  <div class="tt-row">Total fees <span id="tt-tf">--</span></div>
+  <div class="tt-row">Reward     <span id="tt-rw">--</span></div>
+  <div class="tt-row">Miner      <span id="tt-mn">--</span></div>
+  <div class="tt-row">Time       <span id="tt-ts">--</span></div>
+  <div id="tt-hash">--</div>
+</div>
+
+<div id="legend">
+  <div id="legend-title">TRANSACTIONS / BLOCK</div>
+  <div class="leg"><div class="leg-dot" style="background:hsl(260,55%,12%)"></div><div class="leg-txt">&lt; 200 · Quiet</div></div>
+  <div class="leg"><div class="leg-dot" style="background:hsl(195,65%,18%)"></div><div class="leg-txt">200–1000 · Low</div></div>
+  <div class="leg"><div class="leg-dot" style="background:hsl(130,75%,22%)"></div><div class="leg-txt">1000–2500 · Normal</div></div>
+  <div class="leg"><div class="leg-dot" style="background:hsl(55,82%,26%)"></div><div class="leg-txt">2500–3500 · Busy</div></div>
+  <div class="leg"><div class="leg-dot" style="background:hsl(10,90%,32%)"></div><div class="leg-txt">&gt; 3500 · Congested</div></div>
+  <div style="margin-top:10px; padding-top:8px; border-top:1px solid #0d1018;">
+    <div class="leg"><div class="leg-dot" style="background:linear-gradient(90deg,#223,#556);height:3px;border-radius:1px"></div><div class="leg-txt">Bottom bar = block fullness</div></div>
+    <div class="leg" style="margin-top:6px"><div class="leg-dot" style="background:#554400;border:1px solid #aa8800"></div><div class="leg-txt">— Halving epoch</div></div>
+  </div>
+</div>
+
+<div id="hint">DRAG · PAN<br>SCROLL · ZOOM<br>HOVER · INSPECT</div>
+
+<script>
+// ═══════════════════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════════════════
+const TILE   = 48;       // tile size in world px at zoom=1
+const GAP    = 3;        // gap between tiles
+const STEP   = TILE + GAP;
+const COLS   = 50;       // blocks per row
+const API    = 'https://mempool.space/api';
+const PFETCH = 3;        // max parallel fetches
+const PAGE   = 15;       // blocks per API page
+
+// ═══════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+
+let tipH   = 0;
+let cache  = {};          // height → block | 'loading' | 'error'
+let flying = new Set();   // in-flight fetch start heights
+let cam    = { x: -20, y: -52, zoom: 1 };
+let drag   = { on: false, sx: 0, sy: 0, cx: 0, cy: 0 };
+let hov    = null;        // currently hovered block object
+let t      = 0;           // frame time for animations
+
+// ═══════════════════════════════════════════════
+// COORDINATES
+// ═══════════════════════════════════════════════
+const s2w = (sx, sy) => ({ x: sx / cam.zoom + cam.x, y: sy / cam.zoom + cam.y });
+const w2s = (wx, wy) => ({ x: (wx - cam.x) * cam.zoom, y: (wy - cam.y) * cam.zoom });
+
+function heightAt(col, row) { return tipH - (row * COLS + col); }
+function tileTopLeft(col, row) { return { x: col * STEP, y: row * STEP }; }
+
+function visibleRange() {
+  const tl = s2w(0, 0), br = s2w(canvas.width, canvas.height);
+  return {
+    c0: Math.max(0, Math.floor(tl.x / STEP)),
+    c1: Math.min(COLS - 1, Math.floor(br.x / STEP) + 1),
+    r0: Math.max(0, Math.floor(tl.y / STEP)),
+    r1: Math.floor(br.y / STEP) + 2,  // look slightly ahead
+  };
+}
+
+// ═══════════════════════════════════════════════
+// TILE SIZE FROM BLOCK SIZE
+// ═══════════════════════════════════════════════
+function tileDrawSize(blockSize) {
+  // sqrt scale: 0 bytes → 10% of cell, 1.5 MB → 100% of cell
+  const t = Math.min(1, (blockSize || 0) / 1_500_000);
+  return Math.max(4, Math.round(TILE * (0.1 + 0.9 * Math.sqrt(t))));
+}
+
+// ═══════════════════════════════════════════════
+// COLORS
+// ═══════════════════════════════════════════════
+function txHue(txCount) {
+  // dark indigo (few txs) → cyan → green → yellow → orange → red (many txs)
+  const t = Math.min(1, Math.max(0, txCount || 0) / 4500);
+  const hue = Math.round(260 - t * 260); // 260 (indigo) → 0 (red)
+  const sat = Math.round(55 + t * 35);   // 55% → 90%
+  const lig = Math.round(8  + t * 25);   // 8%  → 33%
+  return [hue, sat, lig];
+}
+
+function tileColors(txCount) {
+  const [h, s] = txHue(txCount);
+  const c = (l, a) => a !== undefined
+    ? `hsla(${h},${s}%,${l}%,${a})`
+    : `hsl(${h},${s}%,${l}%)`;
+  return {
+    bg:     c(10),
+    mid:    c(20),
+    bright: c(38),
+    glow:   c(55),
+    border: c(28, 0.4),
+    c,
+  };
+}
+
+// ═══════════════════════════════════════════════
+// DRAW ONE TILE
+// ═══════════════════════════════════════════════
+function drawTile(col, row) {
+  const height = heightAt(col, row);
+  if (height <= 0 || height > tipH) return;
+
+  const { x: wx, y: wy } = tileTopLeft(col, row);
+  const cellX = (wx - cam.x) * cam.zoom;
+  const cellY = (wy - cam.y) * cam.zoom;
+  const cell  = TILE * cam.zoom;
+
+  // Cull against full cell
+  if (cellX + cell < -1 || cellX > canvas.width + 1 || cellY + cell < -1 || cellY > canvas.height + 1) return;
+
+  const data = cache[height];
+
+  // ── NOT YET LOADED ──────────────────────────────
+  if (!data || data === 'loading') {
+    // Show a small centered dot to hint something is there
+    const pulse = 0.04 + 0.03 * Math.sin(t * 2.5 + (col + row) * 0.5);
+    const dot = Math.max(3, cell * 0.18);
+    const dx = cellX + (cell - dot) / 2, dy = cellY + (cell - dot) / 2;
+    ctx.fillStyle = `rgba(30,45,70,${pulse + 0.06})`;
+    ctx.fillRect(dx, dy, dot, dot);
+    return;
+  }
+
+  if (data === 'error') {
+    ctx.fillStyle = '#0c0008';
+    ctx.fillRect(cellX + cell*0.4, cellY + cell*0.4, cell*0.2, cell*0.2);
+    return;
+  }
+
+  // ── DATA LOADED ─────────────────────────────────
+  // Tile size from block.size — smaller blocks float as smaller squares
+  const rawTs = tileDrawSize(data.size);
+  const ts    = rawTs * cam.zoom;
+  const off   = (cell - ts) / 2;   // center in cell
+  const sx    = cellX + off;
+  const sy    = cellY + off;
+
+  const fee = data.extras?.medianFee;
+  const C   = tileColors(data.tx_count);
+  const isH = (hov === data);
+
+  // Background
+  ctx.fillStyle = C.bg;
+  ctx.fillRect(sx, sy, ts, ts);
+
+  // Inner gradient (lit from top-left)
+  if (ts > 5) {
+    const gr = ctx.createLinearGradient(sx, sy, sx + ts * 0.7, sy + ts * 0.7);
+    gr.addColorStop(0,   C.c(20, 0.33));
+    gr.addColorStop(0.5, C.c(20, 0.13));
+    gr.addColorStop(1,   'rgba(0,0,0,0.2)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(sx, sy, ts, ts);
+  }
+
+  // Tx density inner fill (busier = brighter center)
+  if (ts > 10 && data.tx_count) {
+    const density = Math.min(1, data.tx_count / 3500);
+    const pad = ts * 0.22;
+    ctx.fillStyle = C.c(38, density * 0.16);
+    ctx.fillRect(sx + pad, sy + pad, ts - pad*2, ts - pad*2);
+  }
+
+  // Block fullness bar (bottom edge, proportional to weight)
+  const fill = Math.min(1, (data.weight || 0) / 4000000);
+  if (ts > 8) {
+    const bh = Math.max(2, ts * 0.055);
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(sx, sy + ts - bh, ts, bh);
+    ctx.fillStyle = C.bright;
+    ctx.fillRect(sx, sy + ts - bh, ts * fill, bh);
+  }
+
+  // Border
+  if (ts > 5) {
+    ctx.strokeStyle = isH ? C.glow : C.border;
+    ctx.lineWidth   = isH ? 2 : 0.5;
+    ctx.strokeRect(sx + 0.5, sy + 0.5, ts - 1, ts - 1);
+  }
+
+  // Hover glow
+  if (isH) {
+    ctx.shadowColor = C.glow;
+    ctx.shadowBlur  = 14;
+    ctx.fillStyle   = C.c(20, 0.13);
+    ctx.fillRect(sx, sy, ts, ts);
+    ctx.shadowBlur  = 0;
+  }
+
+  // ── LABELS (zoom-dependent) ──────────────────────
+  if (ts < 22) return;
+
+  ctx.textAlign    = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (ts > 50) {
+    // Full label
+    ctx.fillStyle = C.bright;
+    ctx.font = `bold ${Math.round(ts * 0.17)}px monospace`;
+    ctx.fillText('#' + height.toLocaleString(), sx + ts/2, sy + ts * 0.35);
+
+    if (ts > 70) {
+      ctx.fillStyle = C.c(38, 0.73);
+      ctx.font = `${Math.round(ts * 0.13)}px monospace`;
+      ctx.fillText((data.tx_count || 0).toLocaleString() + ' tx', sx + ts/2, sy + ts * 0.55);
+      if (fee) {
+        ctx.fillStyle = C.c(55, 0.67);
+        ctx.fillText(fee.toFixed(0) + ' sat/vB', sx + ts/2, sy + ts * 0.7);
+      }
+    }
+  } else {
+    // Small block number
+    ctx.fillStyle = C.c(38, 0.8);
+    ctx.font = `${Math.round(ts * 0.22)}px monospace`;
+    ctx.fillText(height.toLocaleString(), sx + ts/2, sy + ts * 0.47);
+  }
+}
+
+// ═══════════════════════════════════════════════
+// LAZY FETCH SYSTEM
+// ═══════════════════════════════════════════════
+function isCovered(h) {
+  if (cache[h] !== undefined) return true;
+  for (const s of flying) {
+    if (h <= s && h >= s - PAGE + 1) return true;
+  }
+  return false;
+}
+
+function schedFetch() {
+  if (flying.size >= PFETCH || !tipH) return;
+
+  const v = visibleRange();
+  let startH = null;
+
+  scan:
+  for (let r = v.r0; r <= v.r1; r++) {
+    for (let c = v.c0; c <= v.c1; c++) {
+      const h = heightAt(c, r);
+      if (h > 0 && h <= tipH && !isCovered(h)) {
+        startH = h;
+        break scan;
+      }
+    }
+  }
+  if (startH === null) return;
+
+  // Mark the page as in-flight
+  flying.add(startH);
+  for (let i = 0; i < PAGE; i++) {
+    const h = startH - i;
+    if (h > 0 && cache[h] === undefined) cache[h] = 'loading';
+  }
+
+  fetch(`${API}/blocks/${startH}`)
+    .then(r => { if (!r.ok) throw r.status; return r.json(); })
+    .then(blocks => {
+      blocks.forEach(b => { cache[b.height] = b; });
+      flying.delete(startH);
+      schedFetch();
+    })
+    .catch(() => {
+      // Unmark so retries are possible
+      for (let i = 0; i < PAGE; i++) {
+        const h = startH - i;
+        if (cache[h] === 'loading') delete cache[h];
+      }
+      flying.delete(startH);
+      setTimeout(schedFetch, 3000);
+    });
+
+  if (flying.size < PFETCH) schedFetch();
+}
+
+// ═══════════════════════════════════════════════
+// RENDER LOOP
+// ═══════════════════════════════════════════════
+function render(ts) {
+  t = ts / 1000;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Background
+  ctx.fillStyle = '#040407';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  if (!tipH) {
+    ctx.fillStyle = '#1a2230';
+    ctx.font = '13px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('CONNECTING TO BITCOIN NETWORK…', canvas.width/2, canvas.height/2);
+    requestAnimationFrame(render);
+    return;
+  }
+
+  const v = visibleRange();
+
+  // ── Halving lines ──────────────────────────────
+  ctx.save();
+  for (let hv = 210000; hv <= tipH; hv += 210000) {
+    const d = tipH - hv;
+    const halvRow = Math.floor(d / COLS);
+    const wy = halvRow * STEP - GAP/2;
+    const sy = (wy - cam.y) * cam.zoom;
+    if (sy < -4 || sy > canvas.height + 4) continue;
+
+    ctx.strokeStyle = 'rgba(200,160,0,0.22)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(0, sy); ctx.lineTo(canvas.width, sy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (cam.zoom > 0.35) {
+      ctx.fillStyle = 'rgba(200,160,0,0.45)';
+      ctx.font = `${Math.round(9 * Math.min(cam.zoom, 1.5))}px monospace`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(`✦ HALVING ${hv/210000} — Block ${hv.toLocaleString()}`, 8, sy - 2);
+    }
+  }
+
+  // ── Difficulty epoch lines (every 2016 blocks, subtle) ──
+  if (cam.zoom > 0.5) {
+    ctx.strokeStyle = 'rgba(0,100,140,0.12)';
+    ctx.lineWidth = 0.5;
+    const epochRow0 = v.r0;
+    const epochRow1 = v.r1;
+    for (let r = epochRow0; r <= epochRow1; r++) {
+      const h = heightAt(0, r);
+      if (h % 2016 === 0) {
+        const sy2 = (r * STEP - cam.y) * cam.zoom;
+        ctx.beginPath();
+        ctx.moveTo(0, sy2); ctx.lineTo(canvas.width, sy2);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.restore();
+
+  // ── Row date labels ────────────────────────────
+  if (cam.zoom > 0.38) {
+    const labelX = (0 - cam.x) * cam.zoom - 6;
+    if (labelX > 10) {
+      ctx.fillStyle = '#192030';
+      ctx.font = `${Math.round(9 * Math.min(cam.zoom, 1.4))}px monospace`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      for (let r = v.r0; r <= v.r1; r++) {
+        const h = heightAt(0, r);
+        const b = cache[h];
+        if (b && b !== 'loading' && b !== 'error' && b.timestamp) {
+          const sy = (r * STEP - cam.y) * cam.zoom + 2;
+          const d  = new Date(b.timestamp * 1000);
+          ctx.fillText(d.toISOString().slice(0,10), labelX, sy);
+        }
+      }
+    }
+  }
+
+  // ── Tiles ──────────────────────────────────────
+  for (let r = v.r0; r <= v.r1; r++)
+    for (let c = v.c0; c <= v.c1; c++)
+      drawTile(c, r);
+
+  // ── HUD update ─────────────────────────────────
+  const hHi = heightAt(v.c0, v.r0);
+  const hLo = Math.max(1, heightAt(Math.min(v.c1, COLS-1), v.r1));
+  document.getElementById('s-view').textContent =
+    `#${hLo.toLocaleString()} – #${hHi.toLocaleString()}`;
+  document.getElementById('s-zoom').textContent  = cam.zoom.toFixed(2) + '×';
+  document.getElementById('s-load').textContent  = flying.size > 0
+    ? `⟳ ${flying.size} fetch${flying.size>1?'es':''}` : '';
+
+  // ── Trigger lazy loads ─────────────────────────
+  schedFetch();
+
+  requestAnimationFrame(render);
+}
+
+// ═══════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════
+const ttp = document.getElementById('tooltip');
+
+function showTip(b, mx, my) {
+  const fee  = b.extras?.medianFee;
+  const fill = b.weight ? ((b.weight / 4000000) * 100).toFixed(1) + '%' : '--';
+
+  document.getElementById('tt-title').textContent = `⬡  Block #${b.height.toLocaleString()}`;
+  document.getElementById('tt-h').textContent     = `#${b.height.toLocaleString()}`;
+  document.getElementById('tt-tx').textContent    = (b.tx_count||0).toLocaleString() + ' txs';
+  document.getElementById('tt-sz').textContent    = fmtBytes(b.size);
+  document.getElementById('tt-fill').textContent  = fill;
+  document.getElementById('tt-fee').textContent   = fee ? fee.toFixed(1) + ' sat/vB' : '--';
+  document.getElementById('tt-tf').textContent    = fmtBTC(b.extras?.totalFees);
+  document.getElementById('tt-rw').textContent    = fmtBTC(b.extras?.reward);
+  document.getElementById('tt-mn').textContent    = b.extras?.pool?.name || 'Unknown';
+  document.getElementById('tt-ts').textContent    = b.timestamp
+    ? new Date(b.timestamp * 1000).toLocaleString() : '--';
+  document.getElementById('tt-hash').textContent  = b.id || '--';
+
+  // Color fee value
+  const feeEl = document.getElementById('tt-fee');
+  feeEl.className = fee > 50 ? 'hot' : fee > 0 ? 'cool' : '';
+
+  let tx = mx + 22, ty = my - 14;
+  if (tx + 260 > window.innerWidth)  tx = mx - 265;
+  if (ty + 310 > window.innerHeight) ty = window.innerHeight - 315;
+  if (ty < 54) ty = 54;
+
+  ttp.style.left    = tx + 'px';
+  ttp.style.top     = ty + 'px';
+  ttp.style.display = 'block';
+}
+function hideTip() { ttp.style.display = 'none'; }
+
+// ═══════════════════════════════════════════════
+// HIT TEST
+// ═══════════════════════════════════════════════
+function blockAtScreen(sx, sy) {
+  const w = s2w(sx, sy);
+  const col = Math.floor(w.x / STEP);
+  const row = Math.floor(w.y / STEP);
+  if (col < 0 || col >= COLS || row < 0) return null;
+  const h = heightAt(col, row);
+  if (h <= 0 || h > tipH) return null;
+  const b = cache[h];
+  if (!b || b === 'loading' || b === 'error') return null;
+  // Check inside the actual (smaller) tile rect, centered in the cell
+  const ts  = tileDrawSize(b.size);
+  const off = (TILE - ts) / 2;
+  const lx  = w.x - col * STEP;
+  const ly  = w.y - row * STEP;
+  if (lx < off || lx > off + ts || ly < off || ly > off + ts) return null;
+  return b;
+}
+
+// ═══════════════════════════════════════════════
+// EVENTS
+// ═══════════════════════════════════════════════
+canvas.addEventListener('mousemove', e => {
+  if (drag.on) {
+    cam.x = drag.cx - (e.clientX - drag.sx) / cam.zoom;
+    cam.y = drag.cy - (e.clientY - drag.sy) / cam.zoom;
+    hideTip(); hov = null;
+    return;
+  }
+  const b = blockAtScreen(e.clientX, e.clientY);
+  if (b) { hov = b; showTip(b, e.clientX, e.clientY); }
+  else   { hov = null; hideTip(); }
+});
+
+canvas.addEventListener('mousedown', e => {
+  drag.on = true;
+  drag.sx = e.clientX; drag.sy = e.clientY;
+  drag.cx = cam.x;     drag.cy = cam.y;
+  canvas.classList.add('dragging');
+});
+window.addEventListener('mouseup', () => {
+  drag.on = false;
+  canvas.classList.remove('dragging');
+});
+canvas.addEventListener('mouseleave', () => {
+  drag.on = false; hov = null; hideTip();
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.12 : 0.89;
+  const nz = Math.max(0.04, Math.min(5, cam.zoom * factor));
+  // Zoom toward cursor
+  const wx = e.clientX / cam.zoom + cam.x;
+  const wy = e.clientY / cam.zoom + cam.y;
+  cam.zoom = nz;
+  cam.x    = wx - e.clientX / nz;
+  cam.y    = wy - e.clientY / nz;
+}, { passive: false });
+
+window.addEventListener('resize', () => {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+// ═══════════════════════════════════════════════
+// FORMAT HELPERS
+// ═══════════════════════════════════════════════
+function fmtBytes(b) {
+  if (!b) return '--';
+  if (b > 1e6) return (b/1e6).toFixed(2) + ' MB';
+  if (b > 1e3) return (b/1e3).toFixed(1) + ' KB';
+  return b + ' B';
+}
+function fmtBTC(sats) {
+  return sats != null ? (sats/1e8).toFixed(5) + ' ₿' : '--';
+}
+
+// ═══════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════
+canvas.width  = window.innerWidth;
+canvas.height = window.innerHeight;
+
+async function init() {
+  try {
+    const res = await fetch(`${API}/blocks/tip/height`);
+    tipH = await res.json();
+    document.getElementById('s-tip').textContent = '#' + tipH.toLocaleString();
+    // Start fetching the visible area
+    schedFetch();
+  } catch (e) {
+    console.error('Init failed:', e);
+    document.getElementById('s-tip').textContent = 'ERR';
+  }
+}
+
+init();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>

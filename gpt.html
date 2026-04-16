@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<title>Chain Walker</title>
+<style>
+html,body { margin:0; overflow:hidden; background:#0b0f14; color:#fff; font-family:sans-serif; }
+#ui { position:fixed; top:10px; left:10px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">Loading...</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function resize(){
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+}
+window.onresize = resize;
+resize();
+
+/* ================= DATA ================= */
+let blocks = [];
+let gridCols = 12;
+
+/* ================= PLAYER ================= */
+let player = {
+  x: 0,
+  y: 0,
+  target: null,
+  energy: 100,
+  sats: 0,
+  visited: new Set()
+};
+
+/* ================= FETCH ================= */
+async function loadBlocks(){
+  try {
+    const res = await fetch("https://mempool.space/api/blocks");
+    const data = await res.json();
+
+    // IMPORTANT FIX: normalize fields
+    blocks = data.map(b => ({
+      id: b.id || b.hash,
+      tx_count: b.tx_count || b.tx_count || 0,
+      size: b.size || 1000000,
+      height: b.height
+    }));
+
+    // spawn player safely
+    player.x = Math.floor(gridCols/2);
+    player.y = 0;
+
+    document.getElementById('ui').innerText = "Click to move";
+  } catch(e){
+    document.getElementById('ui').innerText = "Failed to load API";
+    console.error(e);
+  }
+}
+
+loadBlocks();
+
+/* ================= UTIL ================= */
+const TILE_W = 80;
+const TILE_H = 40;
+
+function worldToScreen(x,y){
+  return {
+    x:(x-y)*TILE_W/2 + canvas.width/2,
+    y:(x+y)*TILE_H/2 + 100
+  };
+}
+
+/* ================= MOVE ================= */
+function moveTo(i){
+  player.target = i;
+}
+
+function update(){
+  if(player.target === null) return;
+
+  const tx = player.target % gridCols;
+  const ty = Math.floor(player.target / gridCols);
+
+  let dx = tx - player.x;
+  let dy = ty - player.y;
+  let dist = Math.hypot(dx,dy);
+
+  if(dist < 0.05){
+    arrive(blocks[player.target]);
+    player.target = null;
+  } else {
+    player.x += dx * 0.05;
+    player.y += dy * 0.05;
+  }
+}
+
+/* ================= GAME LOGIC ================= */
+function arrive(block){
+  if(!block) return;
+
+  const cost = Math.ceil(block.size / 500000);
+  player.energy -= cost;
+
+  const reward = Math.floor(block.tx_count / 50);
+  player.sats += reward;
+
+  player.visited.add(block.id);
+}
+
+/* ================= DRAW ================= */
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  if(blocks.length === 0){
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Loading blocks...", 20, 40);
+    return;
+  }
+
+  blocks.forEach((b,i)=>{
+    const gx = i % gridCols;
+    const gy = Math.floor(i / gridCols);
+
+    const s = worldToScreen(gx, gy);
+
+    const size = Math.max(10, Math.sqrt(b.size/1_000_000)*30);
+
+    const hue = 260 - Math.min(260, b.tx_count / 20);
+    ctx.fillStyle = `hsl(${hue},70%,30%)`;
+
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x + size, s.y + size/2);
+    ctx.lineTo(s.x, s.y + size);
+    ctx.lineTo(s.x - size, s.y + size/2);
+    ctx.closePath();
+    ctx.fill();
+
+    // fog
+    if(!player.visited.has(b.id)){
+      ctx.fillStyle = "rgba(0,0,0,0.5)";
+      ctx.fill();
+    }
+  });
+
+  // player
+  const p = worldToScreen(player.x, player.y);
+  ctx.fillStyle = "#0ff";
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 6, 0, Math.PI*2);
+  ctx.fill();
+}
+
+/* ================= INPUT ================= */
+canvas.addEventListener("click", e=>{
+  let best = null;
+  let bestDist = Infinity;
+
+  blocks.forEach((b,i)=>{
+    const gx = i % gridCols;
+    const gy = Math.floor(i / gridCols);
+    const s = worldToScreen(gx, gy);
+
+    const d = Math.hypot(e.clientX - s.x, e.clientY - s.y);
+    if(d < bestDist){
+      bestDist = d;
+      best = i;
+    }
+  });
+
+  if(best !== null){
+    moveTo(best);
+  }
+});
+
+/* ================= LOOP ================= */
+function loop(){
+  update();
+  draw();
+
+  document.getElementById('ui').innerText =
+    `Energy: ${player.energy} | Sats: ${player.sats}`;
+
+  requestAnimationFrame(loop);
+}
+loop();
+
+</script>
+</body>
+</html>

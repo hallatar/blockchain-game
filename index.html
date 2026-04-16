@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>⛓ BLOCKCHAIN WORLD</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #050510;
+  overflow: hidden;
+  font-family: 'Courier New', monospace;
+  color: #00d4ff;
+  user-select: none;
+}
+
+canvas { display: block; cursor: grab; }
+canvas.dragging { cursor: grabbing; }
+
+/* ── LOADING SCREEN ── */
+#loading {
+  position: fixed; inset: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  background: #050510; z-index: 200; gap: 18px;
+}
+#loading-title {
+  font-size: 28px; font-weight: bold;
+  letter-spacing: 8px; color: #00d4ff;
+  text-shadow: 0 0 40px #00d4ff88;
+}
+#loading-chain { display: flex; align-items: center; gap: 4px; }
+.chain-block {
+  width: 22px; height: 22px;
+  border: 1px solid #00d4ff44;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 7px; color: #00d4ff33; transition: all 0.3s;
+}
+.chain-block.lit {
+  border-color: #00d4ff; background: #00d4ff11;
+  color: #00d4ff; box-shadow: 0 0 12px #00d4ff44;
+}
+#loading-bar-wrap { width: 320px; height: 3px; background: #111; border-radius: 2px; overflow: hidden; }
+#loading-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #0044ff, #00d4ff, #00ffaa);
+  border-radius: 2px; transition: width 0.4s ease;
+}
+#loading-sub { font-size: 11px; color: #445; letter-spacing: 3px; height: 16px; }
+
+/* ── HUD ── */
+#hud {
+  position: fixed; top: 0; left: 0; right: 0;
+  padding: 14px 24px;
+  background: linear-gradient(180deg, rgba(5,5,20,0.95) 0%, transparent 100%);
+  display: flex; align-items: center; gap: 28px;
+  pointer-events: none; z-index: 10;
+}
+#hud-title { font-size: 18px; font-weight: bold; color: #00d4ff; letter-spacing: 4px; text-shadow: 0 0 20px #00d4ff66; }
+.hud-stat { font-size: 11px; color: #445; letter-spacing: 1px; white-space: nowrap; }
+.hud-stat span { color: #00d4ff; }
+#hud-player { margin-left: auto; }
+#live-dot { width: 7px; height: 7px; border-radius: 50%; background: #00ff88; box-shadow: 0 0 8px #00ff88; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ── TOOLTIP ── */
+#tooltip {
+  position: fixed; pointer-events: none;
+  background: rgba(4,4,18,0.96); border: 1px solid rgba(0,212,255,0.25);
+  border-radius: 10px; padding: 14px 18px; font-size: 12px;
+  min-width: 240px; z-index: 50; display: none;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 0 40px rgba(0,212,255,0.08), inset 0 0 40px rgba(0,0,0,0.3);
+}
+.tt-header { font-size: 15px; font-weight: bold; color: #00d4ff; margin-bottom: 10px; border-bottom: 1px solid rgba(0,212,255,0.15); padding-bottom: 8px; letter-spacing: 1px; }
+.tt-row { display: flex; justify-content: space-between; gap: 20px; margin: 5px 0; }
+.tt-label { color: #445; }
+.tt-value { color: #ccc; text-align: right; font-weight: bold; }
+.tt-value.accent { color: #00d4ff; }
+.tt-hash { margin-top: 10px; font-size: 9px; color: #334; word-break: break-all; border-top: 1px solid #111; padding-top: 8px; line-height: 1.5; }
+.tt-hash:hover { color: #556; }
+
+/* ── LEGEND ── */
+#legend {
+  position: fixed; bottom: 80px; right: 24px;
+  background: rgba(4,4,18,0.92); border: 1px solid rgba(0,212,255,0.15);
+  border-radius: 10px; padding: 14px 18px; font-size: 11px; z-index: 10;
+}
+.legend-title { color: #445; margin-bottom: 10px; letter-spacing: 2px; font-size: 9px; }
+.legend-row { display: flex; align-items: center; gap: 10px; margin: 5px 0; }
+.legend-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.legend-text { color: #556; }
+.legend-divider { border: none; border-top: 1px solid #111; margin: 8px 0; }
+.legend-row .legend-bar { width: 10px; height: 3px; background: repeating-linear-gradient(90deg, #225 0px, #225 2px, transparent 2px, transparent 4px); }
+
+/* ── CONTROLS HINT ── */
+#controls-hint { position: fixed; bottom: 80px; left: 24px; font-size: 10px; color: #222; letter-spacing: 1px; line-height: 1.8; z-index: 10; }
+
+/* ── ADDRESS MODAL ── */
+#addr-modal {
+  position: fixed; inset: 0; z-index: 300;
+  background: rgba(5,5,20,0.97);
+  display: none; align-items: center; justify-content: center;
+}
+#addr-card {
+  background: rgba(4,4,18,0.98);
+  border: 1px solid rgba(0,212,255,0.2);
+  border-radius: 14px; padding: 36px 40px;
+  max-width: 420px; width: 90%;
+  display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 0 60px rgba(0,212,255,0.08);
+}
+#addr-card h2 { font-size: 20px; color: #00d4ff; letter-spacing: 4px; text-shadow: 0 0 20px #00d4ff44; margin: 0; }
+#addr-card p { font-size: 11px; color: #445; line-height: 1.7; margin: 0; }
+#addr-input {
+  background: rgba(0,0,0,0.5); border: 1px solid rgba(0,212,255,0.25);
+  border-radius: 6px; padding: 10px 14px;
+  font-family: 'Courier New', monospace; font-size: 12px;
+  color: #00d4ff; outline: none; width: 100%;
+}
+#addr-input:focus { border-color: rgba(0,212,255,0.6); }
+#addr-input::placeholder { color: #334; }
+#addr-error { font-size: 11px; color: #ff5566; min-height: 16px; }
+#addr-confirm {
+  background: linear-gradient(90deg, #0044ff, #00d4ff);
+  border: none; border-radius: 6px; padding: 12px;
+  font-family: 'Courier New', monospace; font-size: 13px;
+  color: #000; font-weight: bold; cursor: pointer; letter-spacing: 2px;
+  transition: opacity 0.2s;
+}
+#addr-confirm:hover { opacity: 0.85; }
+#addr-note { font-size: 10px; color: #223; text-align: center; }
+
+/* ── INVENTORY BAR ── */
+#inv-bar {
+  position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 4px; z-index: 20; pointer-events: none;
+}
+.inv-slot {
+  width: 44px; height: 44px;
+  background: rgba(4,4,18,0.9);
+  border: 1px solid #1a2030; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+.inv-slot.common    { border-color: #334; }
+.inv-slot.uncommon  { border-color: #0a8; box-shadow: 0 0 6px rgba(0,170,136,0.25); }
+.inv-slot.rare      { border-color: #46f; box-shadow: 0 0 6px rgba(68,102,255,0.25); }
+.inv-slot.legendary { border-color: #fa0; box-shadow: 0 0 10px rgba(255,170,0,0.35); }
+.inv-slot-empty     { border-color: #111 !important; }
+.inv-slot-new { animation: inv-pop 0.35s ease; }
+@keyframes inv-pop { 0%{transform:scale(1.45)} 100%{transform:scale(1)} }
+</style>
+</head>
+<body>
+
+<!-- LOADING -->
+<div id="loading">
+  <div id="loading-title">⛓ BLOCKCHAIN WORLD</div>
+  <div id="loading-chain"><span id="chain-anim"></span></div>
+  <div id="loading-bar-wrap"><div id="loading-bar"></div></div>
+  <div id="loading-sub">CONNECTING TO NETWORK...</div>
+</div>
+
+<!-- ADDRESS MODAL -->
+<div id="addr-modal">
+  <div id="addr-card">
+    <h2>⛓ ENTER THE CHAIN</h2>
+    <p>Your Bitcoin address is your identity.<br>No keys or wallet needed — read-only.<br>Your loot is deterministic: same address = same world.</p>
+    <input id="addr-input" type="text" placeholder="bc1q… or 1… or 3… (any address)" autocomplete="off" spellcheck="false">
+    <div id="addr-error"></div>
+    <button id="addr-confirm">ENTER WORLD →</button>
+    <div id="addr-note">Nothing is broadcast. State saves locally to your address.</div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <div id="hud-title">⛓ BLOCKCHAIN WORLD</div>
+  <div id="live-dot"></div>
+  <div class="hud-stat">BLOCKS <span id="s-count">--</span></div>
+  <div class="hud-stat">LATEST <span id="s-height">--</span></div>
+  <div class="hud-stat">FEE <span id="s-fee">--</span> sat/vB</div>
+  <div class="hud-stat">TXS <span id="s-txs">--</span></div>
+  <div class="hud-stat" id="hud-player" style="display:none">ADDR <span id="s-addr">--</span></div>
+  <div class="hud-stat" id="hud-sats"   style="display:none">⚡ <span id="s-sats">0</span> sats</div>
+  <div class="hud-stat" id="hud-items"  style="display:none">🎒 <span id="s-items">0</span></div>
+</div>
+
+<canvas id="canvas"></canvas>
+
+<!-- TOOLTIP -->
+<div id="tooltip">
+  <div class="tt-header" id="tt-height">Block #000000</div>
+  <div class="tt-row"><span class="tt-label">Height</span><span class="tt-value accent" id="tt-h">--</span></div>
+  <div class="tt-row"><span class="tt-label">Transactions</span><span class="tt-value" id="tt-tx">--</span></div>
+  <div class="tt-row"><span class="tt-label">Size</span><span class="tt-value" id="tt-size">--</span></div>
+  <div class="tt-row"><span class="tt-label">Weight</span><span class="tt-value" id="tt-weight">--</span></div>
+  <div class="tt-row"><span class="tt-label">Median Fee</span><span class="tt-value accent" id="tt-fee">--</span></div>
+  <div class="tt-row"><span class="tt-label">Total Fees</span><span class="tt-value" id="tt-tfee">--</span></div>
+  <div class="tt-row"><span class="tt-label">Reward</span><span class="tt-value" id="tt-reward">--</span></div>
+  <div class="tt-row"><span class="tt-label">Miner</span><span class="tt-value accent" id="tt-miner">--</span></div>
+  <div class="tt-row"><span class="tt-label">Timestamp</span><span class="tt-value" id="tt-time">--</span></div>
+  <div class="tt-hash" id="tt-hash">--</div>
+</div>
+
+<!-- LEGEND -->
+<div id="legend">
+  <div class="legend-title">TRANSACTIONS / BLOCK</div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(260,60%,35%)"></div><div class="legend-text">&lt; 200 · Quiet</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(195,65%,40%)"></div><div class="legend-text">200–1000 · Low</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(130,75%,42%)"></div><div class="legend-text">1000–2500 · Normal</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(55,82%,48%)"></div><div class="legend-text">2500–3500 · Busy</div></div>
+  <div class="legend-row"><div class="legend-swatch" style="background:hsl(10,90%,52%)"></div><div class="legend-text">&gt; 3500 · Congested</div></div>
+  <hr class="legend-divider">
+  <div class="legend-row"><div class="legend-bar"></div><div class="legend-text">Height = Tx Count</div></div>
+</div>
+
+<!-- INVENTORY BAR -->
+<div id="inv-bar"></div>
+
+<div id="controls-hint">
+  DRAG · PAN<br>
+  SCROLL · ZOOM<br>
+  HOVER · INSPECT<br>
+  CLICK · MOVE
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════════════════════════
+const TILE_W        = 80;
+const TILE_H        = 40;
+const FLOOR_H       = 20;
+const MAX_FLOORS    = 14;
+const GRID_COLS     = 12;
+const TARGET_BLOCKS = 120;
+const API           = 'https://mempool.space/api';
+const MOVE_STEP_MS  = 300;
+
+const RARITY_COLOR  = { common: '#445', uncommon: '#0a8', rare: '#46f', legendary: '#fa0' };
+const HALVING_HEIGHTS = new Set([210000, 420000, 630000, 840000]);
+const KNOWN_POOLS   = new Set([
+  'AntPool','Foundry USA','F2Pool','ViaBTC','Binance Pool',
+  'MARA Pool','Braiins Pool','Luxor','BTC.com','1THash',
+  'SpiderPool','EMCDPool','Poolin',
+]);
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let blocks    = [];
+let camera    = { x: 0, y: 0, zoom: 1.0 };
+let drag      = { on: false, sx: 0, sy: 0, cx: 0, cy: 0 };
+let hovered   = null;
+let animT     = {};
+let particles = [];
+let lastTs    = 0;
+
+// Player game state
+let player = {
+  address:    '',
+  color:      { h: 180, s: 70, l: 55 },
+  blockIndex: 0,
+  moving:     false,
+  path:       [],
+  pathTimer:  0,
+  inventory:  [],
+  visitedSet: new Set(),
+  totalSats:  0,
+  lootPopups: [],
+};
+let pathHighlight = [];
+let clickStart    = { x: 0, y: 0 };
+
+const canvas = document.getElementById('canvas');
+const ctx    = canvas.getContext('2d');
+
+// ═══════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════
+function worldToScreen(wx, wy) {
+  return {
+    x: (wx - wy) * (TILE_W / 2) * camera.zoom + camera.x,
+    y: (wx + wy) * (TILE_H / 2) * camera.zoom + camera.y,
+  };
+}
+
+function getFloors(txCount) {
+  if (!txCount || txCount < 1) return 1;
+  const norm = Math.log(Math.max(1, txCount)) / Math.log(6000);
+  return Math.max(1, Math.min(MAX_FLOORS, Math.round(norm * MAX_FLOORS)));
+}
+
+function getFootprint(blockSize) {
+  const t = Math.min(1, (blockSize || 0) / 1_500_000);
+  return 0.15 + 0.85 * Math.sqrt(t);
+}
+
+function feeColor(fee, txCount) {
+  const t  = Math.min(1, Math.max(0, txCount || 0) / 4500);
+  const h  = Math.round(260 - t * 260);
+  const s  = Math.round(60 + t * 30);
+  return {
+    top:  `hsl(${h},${s}%,55%)`,
+    side: `hsl(${h},${s}%,30%)`,
+    dark: `hsl(${h},${s}%,14%)`,
+  };
+}
+
+function fmt(n)    { return (n || 0).toLocaleString(); }
+function fmtB(b)   { if (!b) return '0 B'; if (b>1e6) return (b/1e6).toFixed(2)+' MB'; if (b>1e3) return (b/1e3).toFixed(1)+' KB'; return b+' B'; }
+function fmtBTC(s) { return s ? (s/1e8).toFixed(5)+' ₿' : '--'; }
+function fmtTime(ts) { if (!ts) return '--'; return new Date(ts*1000).toLocaleString(); }
+function fmtAge(ts) {
+  if (!ts) return '';
+  const s = Math.floor(Date.now()/1000) - ts;
+  if (s < 60) return s+'s ago';
+  if (s < 3600) return Math.floor(s/60)+'m ago';
+  if (s < 86400) return Math.floor(s/3600)+'h ago';
+  return Math.floor(s/86400)+'d ago';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SEEDED RNG  (mulberry32, seeded via djb2)
+// ═══════════════════════════════════════════════════════════════
+function hashStr(str) {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++)
+    h = (Math.imul(h, 33) ^ str.charCodeAt(i)) >>> 0;
+  return h >>> 0;
+}
+
+function seededRNG(seed) {
+  let s = hashStr(seed);
+  return () => {
+    s |= 0; s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOOT GENERATION  (deterministic: same block+address = same loot)
+// ═══════════════════════════════════════════════════════════════
+function generateLoot(block, address) {
+  const rng  = seededRNG(block.id + address);
+  const items = [];
+  const ext  = block.extras || {};
+  const fee  = ext.medianFee || 0;
+  const fees = ext.totalFees || 0;
+  const txs  = block.tx_count || 1;
+  const pool = ext.pool?.name || '';
+  const h    = block.height   || 0;
+  const hash = block.id       || 'a'.repeat(64);
+
+  // ⚡ Sats — always drops
+  items.push({
+    type: 'sats', icon: '⚡', rarity: 'common',
+    label: 'Satoshis',
+    value: Math.max(1, Math.floor(fees / txs)),
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // 💎 Fee Crystal — conditional on medianFee
+  if (fee >= 20) {
+    let rarity, threshold;
+    if      (fee < 50)  { rarity = 'common';    threshold = 0.80; }
+    else if (fee < 100) { rarity = 'uncommon';  threshold = 0.85; }
+    else if (fee < 200) { rarity = 'rare';      threshold = 0.70; }
+    else                { rarity = 'legendary'; threshold = 0.50; }
+    if (rng() < threshold) items.push({
+      type: 'fee_crystal', icon: '💎', rarity,
+      label: `Fee Crystal (${fee.toFixed(1)} sat/vB)`, value: fee,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  } else rng(); // keep RNG sequence consistent
+
+  // 🏛 Block Seal — always, unique per height
+  items.push({
+    type: 'block_seal', icon: '🏛', rarity: 'uncommon',
+    label: `Block Seal #${h.toLocaleString()}`, value: h,
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // ⛏ Pool Badge — from known pools only
+  if (pool && KNOWN_POOLS.has(pool) && rng() < 0.55) {
+    items.push({
+      type: 'pool_badge', icon: '⛏', rarity: 'uncommon',
+      label: `${pool} Badge`, value: 0,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  } else if (!pool || !KNOWN_POOLS.has(pool)) rng();
+
+  // 🌟 Halving Relic — LEGENDARY, only at halving blocks
+  if (HALVING_HEIGHTS.has(h)) {
+    const era = [210000,420000,630000,840000].indexOf(h) + 1;
+    items.push({
+      type: 'halving_relic', icon: '🌟', rarity: 'legendary',
+      label: `Halving Relic (Era ${era})`, value: h,
+      blockHeight: h, sourceHash: hash.slice(0, 8),
+    });
+  }
+
+  // 🔮 Epoch Shard — difficulty adjustment blocks only
+  if (h > 0 && h % 2016 === 0) items.push({
+    type: 'epoch_shard', icon: '🔮', rarity: 'rare',
+    label: `Epoch Shard (Epoch ${Math.floor(h/2016)})`, value: Math.floor(h/2016),
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  // 🔤 Hash Rune — 1 character from block hash
+  const ri = Math.floor(rng() * hash.length);
+  items.push({
+    type: 'hash_rune', icon: '🔤', rarity: 'common',
+    label: `Hash Rune "${hash[ri]}" (pos ${ri})`, value: ri,
+    blockHeight: h, sourceHash: hash.slice(0, 8),
+  });
+
+  return items;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PLAYER IDENTITY + PERSISTENCE
+// ═══════════════════════════════════════════════════════════════
+function addressToColor(addr) {
+  let h = 5381;
+  for (let i = 0; i < addr.length; i++)
+    h = (Math.imul(h, 33) ^ addr.charCodeAt(i)) >>> 0;
+  return { h: h % 360, s: 70, l: 55 };
+}
+
+function saveState() {
+  if (!player.address) return;
+  localStorage.setItem(`btcgame_${player.address}`, JSON.stringify({
+    address:    player.address,
+    totalSats:  player.totalSats,
+    visitedSet: [...player.visitedSet],
+    inventory:  player.inventory,
+    blockIndex: player.blockIndex,
+    savedAt:    Date.now(),
+  }));
+  updateHUDStats();
+}
+
+function loadState(address) {
+  try {
+    const raw = localStorage.getItem(`btcgame_${address}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function updateHUDStats() {
+  document.getElementById('s-addr').textContent  = player.address.slice(0, 12) + '…';
+  document.getElementById('s-sats').textContent  = player.totalSats.toLocaleString();
+  document.getElementById('s-items').textContent = player.inventory.length;
+}
+
+function spawnPlayer() {
+  // Place on block[0] (latest block) or saved position
+  updateHUDStats();
+  renderInventoryBar();
+  // Show player HUD stats
+  document.getElementById('hud-player').style.display = '';
+  document.getElementById('hud-sats').style.display   = '';
+  document.getElementById('hud-items').style.display  = '';
+}
+
+function initPlayer(address) {
+  player.address = address;
+  player.color   = addressToColor(address);
+  const saved    = loadState(address);
+  if (saved) {
+    player.totalSats  = saved.totalSats  || 0;
+    player.visitedSet = new Set(saved.visitedSet || []);
+    player.inventory  = saved.inventory  || [];
+    player.blockIndex = Math.min(saved.blockIndex || 0, blocks.length - 1);
+  } else {
+    player.totalSats  = 0;
+    player.visitedSet = new Set();
+    player.inventory  = [];
+    player.blockIndex = 0;
+  }
+  spawnPlayer();
+}
+
+function showAddressModal() {
+  const modal = document.getElementById('addr-modal');
+  modal.style.display = 'flex';
+  const input = document.getElementById('addr-input');
+  const btn   = document.getElementById('addr-confirm');
+  const err   = document.getElementById('addr-error');
+
+  setTimeout(() => input.focus(), 100);
+
+  const confirm = () => {
+    const val = input.value.trim();
+    if (!val)          { err.textContent = 'Please enter a Bitcoin address.'; return; }
+    if (val.length < 10) { err.textContent = 'Address too short.'; return; }
+    err.textContent = '';
+    modal.style.display = 'none';
+    initPlayer(val);
+  };
+
+  btn.addEventListener('click', confirm);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') confirm(); });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MOVEMENT + PATHFINDING
+// ═══════════════════════════════════════════════════════════════
+function manhattanPath(fromIdx, toIdx) {
+  const fromCol = fromIdx % GRID_COLS, fromRow = Math.floor(fromIdx / GRID_COLS);
+  const toCol   = toIdx   % GRID_COLS, toRow   = Math.floor(toIdx   / GRID_COLS);
+  const path    = [];
+  let col = fromCol, row = fromRow;
+
+  const dc = toCol > col ? 1 : -1;
+  while (col !== toCol) {
+    col += dc;
+    const idx = row * GRID_COLS + col;
+    if (idx >= 0 && idx < blocks.length) path.push(idx);
+  }
+  const dr = toRow > row ? 1 : -1;
+  while (row !== toRow) {
+    row += dr;
+    const idx = row * GRID_COLS + col;
+    if (idx >= 0 && idx < blocks.length) path.push(idx);
+  }
+  return path;
+}
+
+function planPath(targetIdx) {
+  if (targetIdx === player.blockIndex) return;
+  player.path      = manhattanPath(player.blockIndex, targetIdx);
+  player.moving    = player.path.length > 0;
+  player.pathTimer = MOVE_STEP_MS;
+  pathHighlight    = [targetIdx, ...player.path];
+}
+
+function addItemsToInventory(items) {
+  items.forEach(item => {
+    if (item.type === 'sats') player.totalSats += item.value;
+  });
+  player.inventory.push(...items);
+  if (player.inventory.length > 32)
+    player.inventory.splice(0, player.inventory.length - 32);
+}
+
+function onArriveAtBlock(idx) {
+  player.blockIndex = idx;
+  const block = blocks[idx];
+  if (!block) return;
+  if (!player.visitedSet.has(block.height)) {
+    const items = generateLoot(block, player.address);
+    addItemsToInventory(items);
+    player.visitedSet.add(block.height);
+    player.lootPopups.push({ blockIndex: idx, items, age: 0, maxAge: 2.5 });
+    renderInventoryBar();
+    saveState();
+  }
+}
+
+function updatePlayer(dt) {
+  if (!player.moving || !player.address) return;
+  player.pathTimer -= dt * 1000;
+  if (player.pathTimer <= 0) {
+    if (player.path.length > 0) {
+      const nextIdx = player.path.shift();
+      onArriveAtBlock(nextIdx);
+      player.pathTimer = MOVE_STEP_MS;
+    }
+    if (player.path.length === 0) {
+      player.moving = false;
+      pathHighlight = [];
+    }
+  }
+}
+
+function updateLootPopups(dt) {
+  for (let i = player.lootPopups.length - 1; i >= 0; i--) {
+    player.lootPopups[i].age += dt;
+    if (player.lootPopups[i].age >= player.lootPopups[i].maxAge)
+      player.lootPopups.splice(i, 1);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DRAW SINGLE BUILDING
+// ═══════════════════════════════════════════════════════════════
+function drawBuilding(block, gx, gy, animFactor) {
+  const p   = worldToScreen(gx, gy);
+  const cx  = p.x, cy = p.y;
+  const fp  = getFootprint(block.size);
+  const tw  = TILE_W * camera.zoom * fp;
+  const th  = TILE_H * camera.zoom * fp;
+  const fh  = FLOOR_H * camera.zoom;
+  const floors = getFloors(block.tx_count);
+  const totalH = Math.round(floors * fh * animFactor);
+  const c      = feeColor(block.extras?.medianFee, block.tx_count);
+  const isHov  = (hovered === block);
+
+  // Ground tile
+  ctx.beginPath();
+  ctx.moveTo(cx, cy); ctx.lineTo(cx+tw/2, cy+th/2);
+  ctx.lineTo(cx, cy+th); ctx.lineTo(cx-tw/2, cy+th/2);
+  ctx.closePath();
+  ctx.fillStyle   = isHov ? '#12122a' : '#09091e';
+  ctx.fill();
+  ctx.strokeStyle = isHov ? 'rgba(0,212,255,0.35)' : 'rgba(0,212,255,0.08)';
+  ctx.lineWidth   = 1;
+  ctx.stroke();
+
+  if (totalH < 1) return;
+
+  const tL = { x: cx-tw/2, y: cy+th/2 };
+  const tR = { x: cx+tw/2, y: cy+th/2 };
+  const tF = { x: cx,      y: cy+th   };
+  const tLt = { x: tL.x, y: tL.y - totalH };
+  const tRt = { x: tR.x, y: tR.y - totalH };
+  const tFt = { x: tF.x, y: tF.y - totalH };
+
+  // Left face
+  ctx.beginPath();
+  ctx.moveTo(tL.x,tL.y); ctx.lineTo(tF.x,tF.y);
+  ctx.lineTo(tFt.x,tFt.y); ctx.lineTo(tLt.x,tLt.y);
+  ctx.closePath(); ctx.fillStyle = c.dark; ctx.fill();
+
+  // Right face
+  ctx.beginPath();
+  ctx.moveTo(tR.x,tR.y); ctx.lineTo(tF.x,tF.y);
+  ctx.lineTo(tFt.x,tFt.y); ctx.lineTo(tRt.x,tRt.y);
+  ctx.closePath(); ctx.fillStyle = c.side; ctx.fill();
+
+  // Floor lines
+  if (camera.zoom > 0.55 && animFactor > 0.5) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 0.5;
+    for (let f = 1; f < floors; f++) {
+      ctx.beginPath();
+      ctx.moveTo(tF.x, tF.y - f*fh*animFactor);
+      ctx.lineTo(tR.x, tR.y - f*fh*animFactor);
+      ctx.stroke();
+    }
+  }
+
+  // Top diamond
+  ctx.beginPath();
+  ctx.moveTo(cx, cy-totalH); ctx.lineTo(cx+tw/2, cy+th/2-totalH);
+  ctx.lineTo(cx, cy+th-totalH); ctx.lineTo(cx-tw/2, cy+th/2-totalH);
+  ctx.closePath();
+  if (isHov) { ctx.shadowColor = c.top; ctx.shadowBlur = 24*camera.zoom; }
+  ctx.fillStyle = c.top; ctx.fill();
+  if (isHov) { ctx.strokeStyle = c.top; ctx.lineWidth = 1.5; ctx.stroke(); ctx.shadowBlur = 0; }
+
+  // Block height label
+  if (camera.zoom > 0.65 && animFactor > 0.85) {
+    ctx.fillStyle    = 'rgba(0,0,0,0.75)';
+    ctx.font         = `bold ${Math.round(8*camera.zoom)}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText('#'+block.height, cx, cy+th/2-totalH-8*camera.zoom);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DRAW CHAIN CONNECTIONS
+// ═══════════════════════════════════════════════════════════════
+function drawChainLinks() {
+  if (blocks.length < 2) return;
+  ctx.save(); ctx.lineWidth = 1; ctx.setLineDash([3,5]);
+  for (let i = 0; i < blocks.length-1; i++) {
+    const aA = animT[blocks[i].id] || 0, aB = animT[blocks[i+1].id] || 0;
+    if (aA < 0.05 || aB < 0.05) continue;
+    const gxA = i%GRID_COLS, gyA = Math.floor(i/GRID_COLS);
+    const gxB = (i+1)%GRID_COLS, gyB = Math.floor((i+1)/GRID_COLS);
+    const pA = worldToScreen(gxA,gyA), pB = worldToScreen(gxB,gyB);
+    ctx.strokeStyle = `rgba(0,212,255,${Math.min(aA,aB)*0.18})`;
+    ctx.beginPath();
+    ctx.moveTo(pA.x, pA.y+TILE_H*camera.zoom*0.5);
+    ctx.lineTo(pB.x, pB.y+TILE_H*camera.zoom*0.5);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PARTICLES
+// ═══════════════════════════════════════════════════════════════
+function spawnParticles() {
+  if (blocks.length === 0) return;
+  if (particles.length > 400) return; // cap
+  blocks.forEach((block, i) => {
+    const anim = animT[block.id] || 0;
+    if (anim < 0.95) return;
+    if (Math.random() > Math.min(1, (block.tx_count||0)/2000)*0.06) return;
+    const gx = i%GRID_COLS, gy = Math.floor(i/GRID_COLS);
+    const pos = worldToScreen(gx,gy);
+    const fh  = FLOOR_H*camera.zoom;
+    const totalH = getFloors(block.tx_count)*fh;
+    const c = feeColor(block.extras?.medianFee, block.tx_count);
+    particles.push({
+      x: pos.x+(Math.random()-0.5)*TILE_W*camera.zoom*0.4,
+      y: pos.y+TILE_H*camera.zoom/2-totalH,
+      vx: (Math.random()-0.5)*25, vy: -Math.random()*55-15,
+      alpha: 0.8, color: c.top, r: Math.random()*1.5+0.5,
+    });
+  });
+}
+
+function updateParticles(dt) {
+  for (let i = particles.length-1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 5*dt; p.alpha -= dt*1.1;
+    if (p.alpha <= 0) particles.splice(i,1);
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = Math.max(0, p.alpha*0.7);
+    ctx.fillStyle   = p.color;
+    ctx.shadowColor = p.color; ctx.shadowBlur = 4;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+  });
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// GAME RENDERING
+// ═══════════════════════════════════════════════════════════════
+function getBlockTopCenter(idx) {
+  if (idx < 0 || idx >= blocks.length) return { x: 0, y: 0 };
+  const block = blocks[idx];
+  const gx = idx % GRID_COLS, gy = Math.floor(idx / GRID_COLS);
+  const p  = worldToScreen(gx, gy);
+  const fp = getFootprint(block?.size);
+  const th = TILE_H * camera.zoom * fp;
+  const fh = FLOOR_H * camera.zoom;
+  const floors = getFloors(block?.tx_count);
+  const totalH = floors * fh * Math.max(0, animT[block?.id] || 0);
+  return { x: p.x, y: p.y + th/2 - totalH };
+}
+
+function drawPathHighlight() {
+  if (pathHighlight.length === 0 || !player.address) return;
+  ctx.save();
+  pathHighlight.forEach((idx, si) => {
+    if (idx < 0 || idx >= blocks.length) return;
+    const block = blocks[idx];
+    const gx = idx % GRID_COLS, gy = Math.floor(idx / GRID_COLS);
+    const p  = worldToScreen(gx, gy);
+    const fp = getFootprint(block.size);
+    const tw = TILE_W * camera.zoom * fp;
+    const th = TILE_H * camera.zoom * fp;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y); ctx.lineTo(p.x+tw/2, p.y+th/2);
+    ctx.lineTo(p.x, p.y+th); ctx.lineTo(p.x-tw/2, p.y+th/2);
+    ctx.closePath();
+    ctx.fillStyle   = si === 0 ? 'rgba(0,212,255,0.2)' : 'rgba(0,212,255,0.09)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,212,255,0.45)';
+    ctx.lineWidth   = 1; ctx.stroke();
+  });
+  ctx.restore();
+}
+
+function drawVisitedOverlay(block, gx, gy, animFactor) {
+  if (!player.address || !player.visitedSet.has(block.height)) return;
+  if (animFactor < 0.5) return;
+  const p  = worldToScreen(gx, gy);
+  const fp = getFootprint(block.size);
+  const tw = TILE_W * camera.zoom * fp;
+  const th = TILE_H * camera.zoom * fp;
+  const fh = FLOOR_H * camera.zoom;
+  const totalH = getFloors(block.tx_count) * fh * animFactor;
+  ctx.save();
+  // Dim top face
+  ctx.beginPath();
+  ctx.moveTo(p.x, p.y-totalH); ctx.lineTo(p.x+tw/2, p.y+th/2-totalH);
+  ctx.lineTo(p.x, p.y+th-totalH); ctx.lineTo(p.x-tw/2, p.y+th/2-totalH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.fill();
+  // ✓ stamp
+  if (camera.zoom > 0.55) {
+    ctx.fillStyle    = `rgba(0,212,255,${0.3 + camera.zoom * 0.2})`;
+    ctx.font         = `bold ${Math.round(10*camera.zoom)}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✓', p.x, p.y+th/2-totalH);
+  }
+  ctx.restore();
+}
+
+function drawPlayer() {
+  if (!player.address || blocks.length === 0) return;
+  const idx = player.blockIndex;
+  if (idx < 0 || idx >= blocks.length) return;
+
+  let pos;
+  if (player.moving && player.path.length > 0 && player.pathTimer > 0) {
+    const progress = 1 - (player.pathTimer / MOVE_STEP_MS);
+    const cur  = getBlockTopCenter(idx);
+    const next = getBlockTopCenter(player.path[0]);
+    pos = {
+      x: cur.x + (next.x - cur.x) * progress,
+      y: cur.y + (next.y - cur.y) * progress,
+    };
+  } else {
+    pos = getBlockTopCenter(idx);
+  }
+
+  const sz = 14 * camera.zoom;
+  const { h, s, l } = player.color;
+  ctx.save();
+  ctx.shadowColor = `hsl(${h},${s}%,${l}%)`;
+  ctx.shadowBlur  = 16;
+  ctx.beginPath();
+  ctx.moveTo(pos.x,       pos.y - sz/2);
+  ctx.lineTo(pos.x + sz/2, pos.y       );
+  ctx.lineTo(pos.x,       pos.y + sz/2);
+  ctx.lineTo(pos.x - sz/2, pos.y       );
+  ctx.closePath();
+  ctx.fillStyle   = `hsl(${h},${s}%,${l}%)`;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth   = 1.5;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawLootPopups() {
+  if (!player.address) return;
+  ctx.save();
+  player.lootPopups.forEach(popup => {
+    if (popup.blockIndex < 0 || popup.blockIndex >= blocks.length) return;
+    const t      = popup.age / popup.maxAge;
+    const alpha  = Math.max(0, 1 - t * t);
+    const floatY = popup.age * 38 * camera.zoom;
+    const pos    = getBlockTopCenter(popup.blockIndex);
+
+    // Build display string: sats first, then rarest items
+    const nonSats = popup.items
+      .filter(i => i.type !== 'sats')
+      .sort((a, b) => {
+        const order = { legendary: 0, rare: 1, uncommon: 2, common: 3 };
+        return order[a.rarity] - order[b.rarity];
+      });
+    const satsItem = popup.items.find(i => i.type === 'sats');
+    const shown = nonSats.slice(0, 3);
+    if (satsItem) shown.unshift(satsItem);
+
+    const parts = shown.map(i => i.type === 'sats' ? `⚡${i.value.toLocaleString()}` : i.icon);
+    const text  = parts.join(' ');
+
+    ctx.globalAlpha  = alpha;
+    ctx.shadowColor  = '#00d4ff';
+    ctx.shadowBlur   = 10;
+    ctx.fillStyle    = '#ffffff';
+    ctx.font         = `${Math.round(13 * Math.min(camera.zoom, 1.5))}px monospace`;
+    ctx.textAlign    = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, pos.x, pos.y - 18*camera.zoom - floatY);
+  });
+  ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+function renderInventoryBar() {
+  const bar = document.getElementById('inv-bar');
+  if (!bar) return;
+  const slots  = 8;
+  const recent = player.inventory.slice(-slots);
+  let html = '';
+  for (let i = 0; i < slots; i++) {
+    const item  = recent[i];
+    const isNew = (i === recent.length - 1);
+    if (item) {
+      html += `<div class="inv-slot ${item.rarity}${isNew ? ' inv-slot-new' : ''}" title="${item.label}">${item.icon}</div>`;
+    } else {
+      html += `<div class="inv-slot inv-slot-empty"></div>`;
+    }
+  }
+  bar.innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MAIN RENDER
+// ═══════════════════════════════════════════════════════════════
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Background grid dots
+  ctx.fillStyle = 'rgba(0,212,255,0.025)';
+  const dot = 32*camera.zoom;
+  const ox  = ((camera.x%dot)+dot)%dot, oy = ((camera.y%dot)+dot)%dot;
+  for (let x = ox-dot; x < canvas.width+dot; x += dot)
+    for (let y = oy-dot; y < canvas.height+dot; y += dot) {
+      ctx.beginPath(); ctx.arc(x,y,1,0,Math.PI*2); ctx.fill();
+    }
+
+  drawChainLinks();
+  drawPathHighlight();
+
+  // Sort back-to-front
+  const tiles = blocks.map((block,i) => ({ block, i, gx:i%GRID_COLS, gy:Math.floor(i/GRID_COLS) }));
+  tiles.sort((a,b) => (a.gx+a.gy)-(b.gx+b.gy));
+
+  for (const { block, i, gx, gy } of tiles) {
+    const anim = Math.max(0, Math.min(1, animT[block.id] ?? 0));
+    drawBuilding(block, gx, gy, anim);
+    drawVisitedOverlay(block, gx, gy, anim);
+  }
+
+  drawPlayer();
+  drawLootPopups();
+  drawParticles();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ANIMATION LOOP
+// ═══════════════════════════════════════════════════════════════
+function loop(ts) {
+  const dt = Math.min((ts-lastTs)/1000, 0.05);
+  lastTs = ts;
+
+  for (const key in animT)
+    if (animT[key] < 1) animT[key] = Math.min(1, animT[key]+dt*1.8);
+
+  updatePlayer(dt);
+  updateLootPopups(dt);
+  spawnParticles();
+  updateParticles(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HIT TEST
+// ═══════════════════════════════════════════════════════════════
+function blockAt(mx, my) {
+  let best = null, bestZ = -Infinity;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    const gx = i%GRID_COLS, gy = Math.floor(i/GRID_COLS);
+    const pos = worldToScreen(gx,gy);
+    const cx = pos.x, cy = pos.y;
+    const tw = TILE_W*camera.zoom, th = TILE_H*camera.zoom;
+    const fh = FLOOR_H*camera.zoom;
+    const totalH = getFloors(block.tx_count)*fh*Math.max(0,animT[block.id]||0);
+    if (mx<cx-tw/2-2||mx>cx+tw/2+2) continue;
+    if (my<cy-totalH-2||my>cy+th+2) continue;
+    const tcx=cx, tcy=cy+th/2-totalH;
+    const dx=(mx-tcx)/(tw/2), dy=(my-tcy)/(th/2);
+    if (Math.abs(dx)+Math.abs(dy)<=1.2) {
+      const z=gx+gy; if(z>bestZ){bestZ=z;best=block;} continue;
+    }
+    if (mx>=cx-tw/2&&mx<=cx&&my>=cy+th/2-totalH&&my<=cy+th) {
+      const z=gx+gy; if(z>bestZ){bestZ=z;best=block;} continue;
+    }
+    if (mx>=cx&&mx<=cx+tw/2&&my>=cy+th/2-totalH&&my<=cy+th) {
+      const z=gx+gy; if(z>bestZ){bestZ=z;best=block;}
+    }
+  }
+  return best;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+const ttp = document.getElementById('tooltip');
+
+function showTip(block, mx, my) {
+  const fee = block.extras?.medianFee;
+  document.getElementById('tt-height').textContent = `⬡ Block #${block.height.toLocaleString()}`;
+  document.getElementById('tt-h').textContent      = `#${block.height.toLocaleString()} · ${fmtAge(block.timestamp)}`;
+  document.getElementById('tt-tx').textContent     = fmt(block.tx_count)+' txs';
+  document.getElementById('tt-size').textContent   = fmtB(block.size);
+  document.getElementById('tt-weight').textContent = block.weight ? fmt(block.weight)+' WU' : '--';
+  document.getElementById('tt-fee').textContent    = fee ? fee.toFixed(1)+' sat/vB' : '--';
+  document.getElementById('tt-tfee').textContent   = fmtBTC(block.extras?.totalFees);
+  document.getElementById('tt-reward').textContent = fmtBTC(block.extras?.reward);
+  document.getElementById('tt-miner').textContent  = block.extras?.pool?.name || 'Unknown';
+  document.getElementById('tt-time').textContent   = fmtTime(block.timestamp);
+  document.getElementById('tt-hash').textContent   = block.id || '--';
+  let tx = mx+24, ty = my-20;
+  if (tx+260>window.innerWidth) tx = mx-264;
+  if (ty<20) ty = 20;
+  if (ty+320>window.innerHeight) ty = window.innerHeight-320;
+  ttp.style.left = tx+'px'; ttp.style.top = ty+'px'; ttp.style.display = 'block';
+}
+function hideTip() { ttp.style.display = 'none'; }
+
+// ═══════════════════════════════════════════════════════════════
+// EVENTS
+// ═══════════════════════════════════════════════════════════════
+canvas.addEventListener('mousemove', e => {
+  if (drag.on) {
+    camera.x = drag.cx + e.clientX - drag.sx;
+    camera.y = drag.cy + e.clientY - drag.sy;
+    hideTip(); return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const hit  = blockAt(e.clientX-rect.left, e.clientY-rect.top);
+  if (hit) { hovered = hit; showTip(hit, e.clientX, e.clientY); }
+  else     { hovered = null; hideTip(); }
+});
+
+canvas.addEventListener('mousedown', e => {
+  drag.on = true;
+  drag.sx = e.clientX; drag.sy = e.clientY;
+  drag.cx = camera.x;  drag.cy = camera.y;
+  clickStart = { x: e.clientX, y: e.clientY };
+  canvas.classList.add('dragging');
+});
+
+window.addEventListener('mouseup', e => {
+  drag.on = false;
+  canvas.classList.remove('dragging');
+  // Click detection: only if mouse barely moved
+  const dist = Math.hypot(e.clientX - clickStart.x, e.clientY - clickStart.y);
+  if (dist < 5 && player.address) {
+    const rect = canvas.getBoundingClientRect();
+    const hit  = blockAt(e.clientX - rect.left, e.clientY - rect.top);
+    if (hit) {
+      const targetIdx = blocks.indexOf(hit);
+      if (targetIdx !== -1 && targetIdx !== player.blockIndex) {
+        planPath(targetIdx);
+      }
+    }
+  }
+});
+
+canvas.addEventListener('mouseleave', () => {
+  drag.on = false; hovered = null; hideTip();
+  canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const zf = e.deltaY>0 ? 0.88 : 1.14;
+  const nz = Math.max(0.25, Math.min(3.0, camera.zoom*zf));
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX-rect.left, my = e.clientY-rect.top;
+  camera.x = mx-(mx-camera.x)*(nz/camera.zoom);
+  camera.y = my-(my-camera.y)*(nz/camera.zoom);
+  camera.zoom = nz;
+}, { passive: false });
+
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════════════════════════════════════
+// LOADING ANIMATION
+// ═══════════════════════════════════════════════════════════════
+let chainTick = 0;
+const chainAnim = document.getElementById('chain-anim');
+function animateChain() {
+  const N = 8; let html = '';
+  for (let i = 0; i < N; i++) {
+    const lit = (i <= chainTick%N);
+    html += `<div class="chain-block${lit?' lit':''}">▣</div>`;
+    if (i < N-1) html += '<span style="color:#112;font-size:14px">─</span>';
+  }
+  chainAnim.innerHTML = html; chainTick++;
+}
+const chainInterval = setInterval(animateChain, 200);
+
+// ═══════════════════════════════════════════════════════════════
+// DATA FETCHING
+// ═══════════════════════════════════════════════════════════════
+async function fetchPage(height) {
+  const url = height ? `${API}/blocks/${height}` : `${API}/blocks`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+async function loadData() {
+  const bar = document.getElementById('loading-bar');
+  const sub = document.getElementById('loading-sub');
+  try {
+    let all = [], nextH = null;
+    for (let page = 0; page < 9 && all.length < TARGET_BLOCKS; page++) {
+      sub.textContent = `SYNCING BLOCKS... ${all.length} / ${TARGET_BLOCKS}`;
+      bar.style.width = (all.length/TARGET_BLOCKS*80)+'%';
+      const batch = await fetchPage(nextH);
+      if (!batch.length) break;
+      all = all.concat(batch);
+      nextH = batch[batch.length-1].height - 1;
+      if (page < 8) await new Promise(r => setTimeout(r, 180));
+    }
+    blocks = all.slice(0, TARGET_BLOCKS);
+
+    blocks.forEach((b, i) => {
+      const gx = i%GRID_COLS, gy = Math.floor(i/GRID_COLS);
+      animT[b.id] = -(gx+gy)*0.06 - 0.05;
+    });
+
+    if (blocks.length > 0) {
+      const latest = blocks[0];
+      document.getElementById('s-count').textContent  = blocks.length;
+      document.getElementById('s-height').textContent = '#'+latest.height.toLocaleString();
+      document.getElementById('s-fee').textContent    = (latest.extras?.medianFee??'--').toString().slice(0,5);
+      document.getElementById('s-txs').textContent    = fmt(latest.tx_count);
+    }
+
+    const rows = Math.ceil(blocks.length/GRID_COLS);
+    const sc   = worldToScreen((GRID_COLS-1)/2, (rows-1)/2);
+    camera.x  += canvas.width/2 - sc.x;
+    camera.y  += canvas.height/2 - sc.y + 60;
+
+    bar.style.width = '100%';
+    sub.textContent = 'ENTERING WORLD...';
+    await new Promise(r => setTimeout(r, 600));
+
+    clearInterval(chainInterval);
+    const loading = document.getElementById('loading');
+    loading.style.transition = 'opacity 0.7s ease';
+    loading.style.opacity    = '0';
+    setTimeout(() => {
+      loading.remove();
+      showAddressModal();   // ← show identity modal after world loads
+    }, 750);
+
+  } catch (err) {
+    document.getElementById('loading-sub').textContent = '✗ ERROR: '+err.message;
+    console.error(err);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════════
+resize();
+requestAnimationFrame(ts => { lastTs = ts; loop(ts); });
+loadData();
+</script>
+</body>
+</html>
